@@ -699,7 +699,7 @@ public sealed class HumanTask
     /// &lt;summary&gt;UTC timestamp when the task reached a terminal status, or &lt;c&gt;null&lt;/c&gt; if still open.&lt;/summary&gt;
     public DateTimeOffset? CompletedAt { get; set; }
 
-    /// &lt;summary&gt;Optional escalation configuration applied when the task becomes overdue.&lt;/summary&gt;
+    /// &lt;summary&gt;Optional escalation configuration, stored for the application to apply.&lt;/summary&gt;
     public EscalationConfig? Escalation { get; init; }
 
     /// &lt;summary&gt;A snapshot of the workflow context at the time the task was created (for task-list display).&lt;/summary&gt;
@@ -776,7 +776,7 @@ public sealed class NotificationConfig
     public Dictionary&lt;string, string&gt;? TemplateData { get; init; }
 }
 
-/// &lt;summary&gt;Configuration for escalating an overdue human task to a different assignee.&lt;/summary&gt;
+/// &lt;summary&gt;How an application should escalate an unanswered human task to a different assignee.&lt;/summary&gt;
 public sealed class EscalationConfig
 {
     /// &lt;summary&gt;ISO 8601 duration or calendar expression defining when escalation triggers (e.g. &lt;c&gt;"PT1H"&lt;/c&gt;).&lt;/summary&gt;
@@ -1309,13 +1309,30 @@ public interface IExecutionStateStore
 
     /// &lt;summary&gt;
     /// Returns all instances whose &lt;see cref="WaitDescriptor.TimeoutAt"/&gt; is at or before
-    /// &lt;paramref name="cutoff"/&gt;. Used by the sweep service to resume timed-out waits.
+    /// &lt;paramref name="cutoff"/&gt;. The sweep service uses &lt;see cref="FindResumeCandidatesAsync"/&gt; instead.
     /// &lt;/summary&gt;
     /// &lt;param name="cutoff"&gt;The timestamp cutoff; instances with &lt;c&gt;TimeoutAt &amp;lt;= cutoff&lt;/c&gt; are returned.&lt;/param&gt;
     /// &lt;param name="ct"&gt;Cancellation token.&lt;/param&gt;
     Task&lt;IReadOnlyList&lt;ExecutionInstance&gt;&gt; FindTimedOutInstancesAsync(
         DateTimeOffset cutoff,
         CancellationToken ct = default);
+
+    /// &lt;summary&gt;
+    /// Returns a page of instances in &lt;paramref name="status"/&gt;, across all tenants, that holds every one the sweep can
+    /// resume at &lt;paramref name="now"/&gt;. The caller checks each one, so a store may also return others. The default
+    /// implementation returns every instance in the status; a store with an index on the resume time overrides it.
+    /// &lt;/summary&gt;
+    /// &lt;param name="status"&gt;&lt;see cref="ExecStatus.Running"/&gt; or &lt;see cref="ExecStatus.Suspended"/&gt;.&lt;/param&gt;
+    /// &lt;param name="now"&gt;The time of the sweep.&lt;/param&gt;
+    /// &lt;param name="skip"&gt;Candidates to skip.&lt;/param&gt;
+    /// &lt;param name="take"&gt;Number of candidates to return. A store filters before it pages, so only the last page holds fewer.&lt;/param&gt;
+    /// &lt;param name="ct"&gt;Cancellation token.&lt;/param&gt;
+    async Task&lt;IReadOnlyList&lt;ExecutionInstance&gt;&gt; FindResumeCandidatesAsync(
+        ExecStatus status, DateTimeOffset now, int skip, int take, CancellationToken ct = default)
+        =&gt; (await QueryAsync(new ExecutionQuery(TenantScope.All)
+        {
+            Status = status, Skip = skip, Take = take, IncludeHistory = false
+        }, ct)).Items;
 
     /// &lt;summary&gt;
     /// Returns up to &lt;paramref name="batchSize"/&gt; instance IDs that are in
@@ -1558,7 +1575,7 @@ public interface IHumanTaskStore
 
     /// &lt;summary&gt;
     /// Returns tasks whose &lt;see cref="HumanTask.DueAt"/&gt; is at or before &lt;paramref name="cutoff"/&gt;.
-    /// Used by escalation services.
+    /// For an application's own sweep over missed due dates.
     /// &lt;/summary&gt;
     /// &lt;param name="cutoff"&gt;The timestamp; tasks due at or before this time are returned.&lt;/param&gt;
     /// &lt;param name="ct"&gt;Cancellation token.&lt;/param&gt;

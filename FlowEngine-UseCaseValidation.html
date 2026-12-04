@@ -311,7 +311,7 @@ before the case is auto-denied.</p>
 <p><code>integration</code> with <code>storeAs</code> — <code>eligibility-api</code> stores coverage details,<br />
    downstream filter reads <code>$.context.coverage.formularyTier</code></p>
 <p><code>filter</code> targeting <code>$.context</code> for auto-approve criteria check</p>
-<p><code>human</code> node on the Internal channel, with <code>assignedTo: "role:medical-director"</code>, <code>dueIn</code> and <code>escalation</code></p>
+<p><code>human</code> node on the Internal channel, with <code>assignedTo: "role:medical-director"</code> and <code>dueIn</code></p>
 <p><code>wait</code> node with <code>timeout: "P7D"</code> — sweep service handles expiry</p>
 <p>Rework pattern — <code>$.engine.visits.n-medical-review &lt; 2</code> on edge <code>when</code>,<br />
    backward edge to <code>n-medical-review</code></p>

@@ -356,7 +356,7 @@ listings match <code>EF.FlowEngine/PublicAPI.Shipped.txt</code>.</p>
 <p><strong><code>ResumeFromSweepAsync</code></strong> (source: <code>FlowEngine.cs</code>):</p>
 <ul>
 <li>Missing or terminal: drains and drops its queued child signals.</li>
-<li><strong>Case 1</strong> - Running (its claim expired: a crash): re-executes from the saved state. Node executors must be idempotent.</li>
+<li><strong>Case 1</strong> - Running (its claim expired: a crash): re-executes from the saved state, unless it is still executing in this process. Node executors must be idempotent.</li>
 <li>Suspended without a wait: drops queued child signals and returns. Queued instances are not swept.</li>
 <li>Otherwise a transition under <code>TryTransitionClaimedAsync</code> (the lease is taken and the change saved before anything else; with the lease held elsewhere nothing changes):
   <ul>
