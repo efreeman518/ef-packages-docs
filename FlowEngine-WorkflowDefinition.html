@@ -170,7 +170,7 @@ public sealed class WorkflowDefinition
 ///   Active — published; new instances can be started; GetAsync(id, null) returns latest Active version.
 ///   Archived - retired; no new instances; in-flight instances run to completion; excluded from
 ///              GetAsync(id, null); immutable and cannot be deleted directly
-///              (IFlowEngine.DeleteWorkflowVersionAsync moves it to Draft for a guarded delete).
+///              (a published version cannot be deleted).
 ///
 /// Transitions (WorkflowStatusTransitions): Draft &lt;-&gt; Active, Active &lt;-&gt; Archived,
 /// Archived -&gt; Draft. Draft -&gt; Archived is refused.
@@ -566,7 +566,7 @@ public sealed class IntegrationNodeConfig
 
     /// &lt;summary&gt;
     /// Header that receives an engine-generated key: SHA-256 hex of
-    /// {InstanceId, NodeId, Step = History.Count} (plus the iteration identity
+    /// {InstanceId, NodeId, Step = History.Count excluding migration records} (plus the iteration identity
     /// inside an inline loop body). Same across retry attempts and lease recovery;
     /// a later completed step gets a new key. The server must deduplicate on it.
     /// Also enables the full status list and transport retries for unsafe methods

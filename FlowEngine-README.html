@@ -24,6 +24,32 @@ version them like data, edit them without deploying code — and execute
 them durably across any number of server instances with full state
 persistence, distributed locking, and automatic crash recovery.</p>
 <hr />
+<h4 id="upgrading-workflow-registries">Upgrading workflow
+registries</h4>
+<p>Pause workflow admissions and definition writes, stop the workers
+using the registry, and apply the provider's schema changes before
+deploying the upgraded workers. Resume processing once every worker uses
+the same version. Keep the revision data with the registry and execution
+backups.</p>
+<p>Older workers cannot resume runs with revision IDs or read newer
+registry head keys. After the upgraded workers begin writing, use a
+forward fix. A rollback to the previous package requires restoring a
+consistent pre-upgrade registry and execution backup, which discards
+writes made after that backup.</p>
+<p>Use a persistent definition registry with durable execution state.
+With the in-memory registry, reseed the exact definition content each
+execution uses after a restart. A run without a recorded revision uses
+the first definition loaded for its exact ID and version in that
+process. Keep the corresponding seed definitions available until those
+runs finish.</p>
+<p>File registries support one process per writable definitions
+directory. By default they keep revisions in the <code>.revisions</code>
+directory beneath the current definitions. For a read-only definitions
+mount, pass a separate writable <code>revisionDirectory</code> to
+<code>UseJsonFileWorkflowRegistry</code> or
+<code>UseWorkflowRegistryFile</code>. Preserve authored definitions used
+by suspended runs and copy any existing revision files to the configured
+directory before starting workers with the new path.</p>
 <h3 id="document-map">Document Map</h3>
 <table>
 <thead>
@@ -1287,10 +1313,10 @@ class="sourceCode csharp"><code class="sourceCode cs"><span id="cb17-1"><a href=
 <p><code>UseWorkflowRegistryCache()</code> decorates the current
 <code>IWorkflowRegistry</code> registration with
 <code>CachingWorkflowRegistry</code>. Write operations
-(<code>SaveAsync</code>, <code>TransitionStatusAsync</code>,
-<code>DeleteAsync</code>) pass through and invalidate the cached entry.
-Requires <code>IMemoryCache</code> — the builder adds
-<code>AddMemoryCache()</code> automatically.</p>
+(<code>SaveAsync</code>, <code>CreateAsync</code>,
+<code>TransitionStatusAsync</code>, <code>DeleteAsync</code>) pass
+through and invalidate the cached entry. The builder supplies the
+required <code>IMemoryCache</code> registration.</p>
 <h4 id="state-store-resilience">State Store Resilience</h4>
 <div class="sourceCode" id="cb18"><pre
 class="sourceCode csharp"><code class="sourceCode cs"><span id="cb18-1"><a href="#cb18-1" aria-hidden="true" tabindex="-1"></a><span class="co">// Wrap IExecutionStateStore with a Polly retry pipeline for transient I/O faults</span></span>
@@ -2075,8 +2101,8 @@ class="sourceCode csharp"><code class="sourceCode cs"><span id="cb43-1"><a href=
 <span id="cb43-31"><a href="#cb43-31" aria-hidden="true" tabindex="-1"></a>await engine<span class="op">.</span><span class="fu">ResumeByInstanceIdAsync</span><span class="op">(</span>instanceId<span class="op">,</span> ct<span class="op">:</span> ct<span class="op">);</span></span>
 <span id="cb43-32"><a href="#cb43-32" aria-hidden="true" tabindex="-1"></a><span class="co">// or return immediately and let execution continue on the thread pool</span></span>
 <span id="cb43-33"><a href="#cb43-33" aria-hidden="true" tabindex="-1"></a>await engine<span class="op">.</span><span class="fu">ResumeByInstanceIdBackgroundAsync</span><span class="op">(</span>instanceId<span class="op">,</span> ct<span class="op">:</span> ct<span class="op">);</span></span></code></pre></div>
-<p>Delete an old version only when no running or suspended instances
-reference it:</p>
+<p>Hide a Draft version after its queued, running, and suspended
+instances have finished or migrated:</p>
 <div class="sourceCode" id="cb44"><pre
 class="sourceCode csharp"><code class="sourceCode cs"><span id="cb44-1"><a href="#cb44-1" aria-hidden="true" tabindex="-1"></a>await engine<span class="op">.</span><span class="fu">DeleteWorkflowVersionAsync</span><span class="op">(</span><span class="st">&quot;expense-approval&quot;</span><span class="op">,</span> <span class="st">&quot;1.0.0&quot;</span><span class="op">,</span> ct<span class="op">);</span></span></code></pre></div>
 <hr />

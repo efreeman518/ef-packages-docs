@@ -762,10 +762,9 @@ class="sourceCode csharp"><code class="sourceCode cs"><span id="cb23-1"><a href=
 <span id="cb23-6"><a href="#cb23-6" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">base</span><span class="op">.</span><span class="fu">SendAsync</span><span class="op">(</span>request<span class="op">,</span> ct<span class="op">);</span></span>
 <span id="cb23-7"><a href="#cb23-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
 <span id="cb23-8"><a href="#cb23-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
-<p><strong>Dashboard:</strong> the Dashboard does not currently filter
-by tenant — host one Dashboard per tenant, or wrap the Admin API call
-inside a <code>DelegatingHandler</code> that forces the caller's tenant
-claim onto the upstream request.</p>
+<p><strong>Dashboard:</strong> instance and human-task requests use the
+signed-in user's delegated credential. The Admin API resolves the tenant
+from that credential and applies the tenant and assignment policies.</p>
 <h3 id="add-the-dashboard-ui">Add the Dashboard UI</h3>
 <p>If you want the UI inside the same ASP.NET Core app, register the
 dashboard.</p>
@@ -780,12 +779,38 @@ class="sourceCode csharp"><code class="sourceCode cs"><span id="cb24-1"><a href=
 MudBlazor providers (see below).</p>
 <h4 id="razor-components-host">Razor Components host</h4>
 <p>The Dashboard's pages use <code>@page</code> routing. In a
-<code>MapRazorComponents&lt;App&gt;()</code> host, the Dashboard
-assembly must be added to <code>Router.AdditionalAssemblies</code> for
-those routes to be discovered. Without this, navigation to
-<code>/workflows/registry</code>, <code>/workflows/new</code>, etc.
-returns 404 with no startup error.</p>
-<p>In <code>App.razor</code>:</p>
+<code>MapRazorComponents&lt;App&gt;()</code> host, register the
+Dashboard assembly for server endpoints and interactive routing. The
+controls require an interactive server circuit.
+<code>AddFlowEngineDashboard</code> supplies the cascading
+authentication state. Register the same named policies on the Dashboard
+host and the Admin API host. Use
+<code>AddFlowEngineAdminPolicies()</code> for scope claims or register
+your host's policies under the <code>FlowEngineAdminApiExtensions</code>
+policy names. The circuit's authentication provider supplies the user's
+trusted ticket. The package includes a provider for a host that
+authenticates the circuit with its default scheme. In
+<code>Program.cs</code>:</p>
+<div class="sourceCode" id="cb25"><pre
+class="sourceCode csharp"><code class="sourceCode cs"><span id="cb25-1"><a href="#cb25-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> EF<span class="op">.</span><span class="fu">FlowEngine</span><span class="op">.</span><span class="fu">Dashboard</span><span class="op">;</span></span>
+<span id="cb25-2"><a href="#cb25-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">AspNetCore</span><span class="op">.</span><span class="fu">Components</span><span class="op">.</span><span class="fu">Authorization</span><span class="op">;</span></span>
+<span id="cb25-3"><a href="#cb25-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-4"><a href="#cb25-4" aria-hidden="true" tabindex="-1"></a>builder<span class="op">.</span><span class="fu">Services</span><span class="op">.</span><span class="fu">AddRazorComponents</span><span class="op">().</span><span class="fu">AddInteractiveServerComponents</span><span class="op">();</span></span>
+<span id="cb25-5"><a href="#cb25-5" aria-hidden="true" tabindex="-1"></a>builder<span class="op">.</span><span class="fu">Services</span><span class="op">.</span><span class="fu">AddHttpContextAccessor</span><span class="op">();</span></span>
+<span id="cb25-6"><a href="#cb25-6" aria-hidden="true" tabindex="-1"></a>builder<span class="op">.</span><span class="fu">Services</span><span class="op">.</span><span class="fu">AddScoped</span><span class="op">&lt;</span>AuthenticationStateProvider<span class="op">,</span> DashboardServerAuthenticationStateProvider<span class="op">&gt;();</span></span>
+<span id="cb25-7"><a href="#cb25-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-8"><a href="#cb25-8" aria-hidden="true" tabindex="-1"></a>app<span class="op">.</span><span class="fu">UseAuthentication</span><span class="op">();</span></span>
+<span id="cb25-9"><a href="#cb25-9" aria-hidden="true" tabindex="-1"></a>app<span class="op">.</span><span class="fu">UseAuthorization</span><span class="op">();</span></span>
+<span id="cb25-10"><a href="#cb25-10" aria-hidden="true" tabindex="-1"></a>app<span class="op">.</span><span class="fu">UseAntiforgery</span><span class="op">();</span></span>
+<span id="cb25-11"><a href="#cb25-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb25-12"><a href="#cb25-12" aria-hidden="true" tabindex="-1"></a>app<span class="op">.</span><span class="fu">MapRazorComponents</span><span class="op">&lt;</span>App<span class="op">&gt;()</span></span>
+<span id="cb25-13"><a href="#cb25-13" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">AddInteractiveServerRenderMode</span><span class="op">()</span></span>
+<span id="cb25-14"><a href="#cb25-14" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">AddAdditionalAssemblies</span><span class="op">(</span><span class="kw">typeof</span><span class="op">(</span>EF<span class="op">.</span><span class="fu">FlowEngine</span><span class="op">.</span><span class="fu">Dashboard</span><span class="op">.</span><span class="fu">DashboardServiceExtensions</span><span class="op">).</span><span class="fu">Assembly</span><span class="op">);</span></span></code></pre></div>
+<p>In <code>App.razor</code>, render the routes component on the server.
+Disable prerendering when acquiring tokens through the circuit
+scope:</p>
+<pre class="razor"><code>&lt;Routes @rendermode=&quot;new InteractiveServerRenderMode(prerender: false)&quot; /&gt;</code></pre>
+<p>In the routes component:</p>
 <pre class="razor"><code>&lt;Router AppAssembly=&quot;@typeof(App).Assembly&quot;
         AdditionalAssemblies=&quot;new[] { typeof(EF.FlowEngine.Dashboard.DashboardServiceExtensions).Assembly }&quot;&gt;
     &lt;Found Context=&quot;routeData&quot;&gt;
@@ -794,7 +819,8 @@ returns 404 with no startup error.</p>
 &lt;/Router&gt;</code></pre>
 <p>In <code>_Imports.razor</code>:</p>
 <pre class="razor"><code>@using EF.FlowEngine.Dashboard
-@using EF.FlowEngine.Dashboard.Pages</code></pre>
+@using EF.FlowEngine.Dashboard.Pages
+@using Microsoft.AspNetCore.Components.Web</code></pre>
 <p>Required MudBlazor providers in the host's root component (typically
 <code>MainLayout.razor</code>):</p>
 <pre class="razor"><code>&lt;MudThemeProvider /&gt;
@@ -809,54 +835,29 @@ MudBlazor 9.x. Verify your host pins a compatible major version.</p>
 <h4
 id="acquiring-a-downstream-token-from-a-blazor-server-circuit">Acquiring
 a downstream token from a Blazor Server circuit</h4>
-<p>Configure the host for delegated access to the Admin API. Use the
-circuit's current <code>AuthenticationStateProvider</code> to resolve
-the user on each call. A factory-created <code>DelegatingHandler</code>
-runs in its own DI scope, so use the
-<code>CircuitServicesAccessor</code> and circuit handler registration
-from <a
-href="https://learn.microsoft.com/en-us/aspnet/core/blazor/security/additional-scenarios?view=aspnetcore-10.0#circuit-activity-handler">Microsoft
-Learn's circuit activity handler example</a>.</p>
-<p>For a host using Microsoft.Identity.Web, enable downstream token
-acquisition and a per-user token cache, then request a delegated token
-for the Admin API scopes. The same handler shape works with a
-host-provided token service. See <a
+<p>Instance and human-task operations and all changes acquire an Admin
+API credential for the signed-in user. For a Microsoft.Identity.Web
+host, configure downstream token acquisition and a per-user token cache.
+The callback receives the Dashboard circuit scope and the principal that
+passed the authorization policy. Supply a named global Admin API
+credential separately for workflow registry and circuit-breaker
+reads.</p>
+<div class="sourceCode" id="cb30"><pre
+class="sourceCode csharp"><code class="sourceCode cs"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">Identity</span><span class="op">.</span><span class="fu">Web</span><span class="op">;</span></span>
+<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> System<span class="op">.</span><span class="fu">Net</span><span class="op">.</span><span class="fu">Http</span><span class="op">.</span><span class="fu">Headers</span><span class="op">;</span></span>
+<span id="cb30-3"><a href="#cb30-3" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb30-4"><a href="#cb30-4" aria-hidden="true" tabindex="-1"></a>builder<span class="op">.</span><span class="fu">Services</span><span class="op">.</span><span class="fu">AddFlowEngineDashboard</span><span class="op">(</span>adminApiBaseUrl<span class="op">,</span></span>
+<span id="cb30-5"><a href="#cb30-5" aria-hidden="true" tabindex="-1"></a>    configureClient<span class="op">:</span> client <span class="op">=&gt;</span> <span class="fu">ConfigureGlobalAdminCredential</span><span class="op">(</span>client<span class="op">),</span></span>
+<span id="cb30-6"><a href="#cb30-6" aria-hidden="true" tabindex="-1"></a>    getDelegatedUserCredential<span class="op">:</span> <span class="fu">async</span> <span class="op">(</span>services<span class="op">,</span> user<span class="op">,</span> ct<span class="op">)</span> <span class="op">=&gt;</span></span>
+<span id="cb30-7"><a href="#cb30-7" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb30-8"><a href="#cb30-8" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> acquisition <span class="op">=</span> services<span class="op">.</span><span class="fu">GetRequiredService</span><span class="op">&lt;</span>ITokenAcquisition<span class="op">&gt;();</span></span>
+<span id="cb30-9"><a href="#cb30-9" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> token <span class="op">=</span> await acquisition<span class="op">.</span><span class="fu">GetAccessTokenForUserAsync</span><span class="op">(</span>adminApiScopes<span class="op">,</span> user<span class="op">:</span> user<span class="op">).</span><span class="fu">WaitAsync</span><span class="op">(</span>ct<span class="op">);</span></span>
+<span id="cb30-10"><a href="#cb30-10" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> <span class="kw">new</span> <span class="fu">AuthenticationHeaderValue</span><span class="op">(</span><span class="st">&quot;Bearer&quot;</span><span class="op">,</span> token<span class="op">);</span></span>
+<span id="cb30-11"><a href="#cb30-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">});</span></span></code></pre></div>
+<p><code>ConfigureGlobalAdminCredential</code> is supplied by the host.
+Obtain its credential from the host's credential provider. The Admin API
+validates the downstream token's audience, scopes, and tenant. See <a
 href="https://learn.microsoft.com/en-us/dotnet/api/microsoft.identity.web.itokenacquisition.getaccesstokenforuserasync">ITokenAcquisition.GetAccessTokenForUserAsync</a>.</p>
-<div class="sourceCode" id="cb28"><pre
-class="sourceCode csharp"><code class="sourceCode cs"><span id="cb28-1"><a href="#cb28-1" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">AspNetCore</span><span class="op">.</span><span class="fu">Components</span><span class="op">.</span><span class="fu">Authorization</span><span class="op">;</span></span>
-<span id="cb28-2"><a href="#cb28-2" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> Microsoft<span class="op">.</span><span class="fu">Identity</span><span class="op">.</span><span class="fu">Web</span><span class="op">;</span></span>
-<span id="cb28-3"><a href="#cb28-3" aria-hidden="true" tabindex="-1"></a><span class="kw">using</span> System<span class="op">.</span><span class="fu">Net</span><span class="op">.</span><span class="fu">Http</span><span class="op">.</span><span class="fu">Headers</span><span class="op">;</span></span>
-<span id="cb28-4"><a href="#cb28-4" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb28-5"><a href="#cb28-5" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">sealed</span> <span class="kw">class</span> <span class="fu">AdminUserTokenHandler</span><span class="op">(</span>CircuitServicesAccessor circuit<span class="op">,</span> <span class="dt">string</span><span class="op">[]</span> adminApiScopes<span class="op">)</span></span>
-<span id="cb28-6"><a href="#cb28-6" aria-hidden="true" tabindex="-1"></a>    <span class="op">:</span> DelegatingHandler</span>
-<span id="cb28-7"><a href="#cb28-7" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
-<span id="cb28-8"><a href="#cb28-8" aria-hidden="true" tabindex="-1"></a>    <span class="kw">protected</span> <span class="kw">override</span> async Task<span class="op">&lt;</span>HttpResponseMessage<span class="op">&gt;</span> <span class="fu">SendAsync</span><span class="op">(</span></span>
-<span id="cb28-9"><a href="#cb28-9" aria-hidden="true" tabindex="-1"></a>        HttpRequestMessage request<span class="op">,</span> CancellationToken ct<span class="op">)</span></span>
-<span id="cb28-10"><a href="#cb28-10" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
-<span id="cb28-11"><a href="#cb28-11" aria-hidden="true" tabindex="-1"></a>        <span class="co">// The resilience handler cannot recover a missing circuit or user by retrying.</span></span>
-<span id="cb28-12"><a href="#cb28-12" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> services <span class="op">=</span> circuit<span class="op">.</span><span class="fu">Services</span></span>
-<span id="cb28-13"><a href="#cb28-13" aria-hidden="true" tabindex="-1"></a>            <span class="op">??</span> <span class="kw">throw</span> <span class="kw">new</span> <span class="fu">InvalidOperationException</span><span class="op">(</span><span class="st">&quot;The Admin API call requires an active Blazor circuit.&quot;</span><span class="op">);</span></span>
-<span id="cb28-14"><a href="#cb28-14" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> state <span class="op">=</span> services<span class="op">.</span><span class="fu">GetRequiredService</span><span class="op">&lt;</span>AuthenticationStateProvider<span class="op">&gt;();</span></span>
-<span id="cb28-15"><a href="#cb28-15" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> user <span class="op">=</span> <span class="op">(</span>await state<span class="op">.</span><span class="fu">GetAuthenticationStateAsync</span><span class="op">().</span><span class="fu">WaitAsync</span><span class="op">(</span>ct<span class="op">)).</span><span class="fu">User</span><span class="op">;</span></span>
-<span id="cb28-16"><a href="#cb28-16" aria-hidden="true" tabindex="-1"></a>        <span class="kw">if</span> <span class="op">(</span>user<span class="op">.</span><span class="fu">Identity</span><span class="op">?.</span><span class="fu">IsAuthenticated</span> <span class="op">!=</span> <span class="kw">true</span><span class="op">)</span></span>
-<span id="cb28-17"><a href="#cb28-17" aria-hidden="true" tabindex="-1"></a>            <span class="kw">throw</span> <span class="kw">new</span> <span class="fu">InvalidOperationException</span><span class="op">(</span><span class="st">&quot;The Admin API call requires a signed-in user.&quot;</span><span class="op">);</span></span>
-<span id="cb28-18"><a href="#cb28-18" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb28-19"><a href="#cb28-19" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> acquisition <span class="op">=</span> services<span class="op">.</span><span class="fu">GetRequiredService</span><span class="op">&lt;</span>ITokenAcquisition<span class="op">&gt;();</span></span>
-<span id="cb28-20"><a href="#cb28-20" aria-hidden="true" tabindex="-1"></a>        <span class="dt">var</span> token <span class="op">=</span> await acquisition<span class="op">.</span><span class="fu">GetAccessTokenForUserAsync</span><span class="op">(</span>adminApiScopes<span class="op">,</span> user<span class="op">:</span> user<span class="op">).</span><span class="fu">WaitAsync</span><span class="op">(</span>ct<span class="op">);</span></span>
-<span id="cb28-21"><a href="#cb28-21" aria-hidden="true" tabindex="-1"></a>        request<span class="op">.</span><span class="fu">Headers</span><span class="op">.</span><span class="fu">Authorization</span> <span class="op">=</span> <span class="kw">new</span> <span class="fu">AuthenticationHeaderValue</span><span class="op">(</span><span class="st">&quot;Bearer&quot;</span><span class="op">,</span> token<span class="op">);</span></span>
-<span id="cb28-22"><a href="#cb28-22" aria-hidden="true" tabindex="-1"></a>        <span class="kw">return</span> await <span class="kw">base</span><span class="op">.</span><span class="fu">SendAsync</span><span class="op">(</span>request<span class="op">,</span> ct<span class="op">);</span></span>
-<span id="cb28-23"><a href="#cb28-23" aria-hidden="true" tabindex="-1"></a>    <span class="op">}</span></span>
-<span id="cb28-24"><a href="#cb28-24" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span>
-<span id="cb28-25"><a href="#cb28-25" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb28-26"><a href="#cb28-26" aria-hidden="true" tabindex="-1"></a><span class="co">// adminApiScopes contains the host-configured delegated scopes for this API.</span></span>
-<span id="cb28-27"><a href="#cb28-27" aria-hidden="true" tabindex="-1"></a>builder<span class="op">.</span><span class="fu">Services</span><span class="op">.</span><span class="fu">AddTransient</span><span class="op">(</span>sp <span class="op">=&gt;</span></span>
-<span id="cb28-28"><a href="#cb28-28" aria-hidden="true" tabindex="-1"></a>    <span class="kw">new</span> <span class="fu">AdminUserTokenHandler</span><span class="op">(</span>sp<span class="op">.</span><span class="fu">GetRequiredService</span><span class="op">&lt;</span>CircuitServicesAccessor<span class="op">&gt;(),</span> adminApiScopes<span class="op">));</span></span>
-<span id="cb28-29"><a href="#cb28-29" aria-hidden="true" tabindex="-1"></a>builder<span class="op">.</span><span class="fu">Services</span><span class="op">.</span><span class="fu">AddFlowEngineDashboard</span><span class="op">(</span>adminApiBaseUrl<span class="op">,</span></span>
-<span id="cb28-30"><a href="#cb28-30" aria-hidden="true" tabindex="-1"></a>    configureHttpClientBuilder<span class="op">:</span> b <span class="op">=&gt;</span> b<span class="op">.</span><span class="fu">AddHttpMessageHandler</span><span class="op">&lt;</span>AdminUserTokenHandler<span class="op">&gt;());</span></span></code></pre></div>
-<p>Run calls using this handler after the interactive circuit starts.
-Configure the Admin API to validate the delegated token's audience,
-scopes and tenant. A shared service identity counts as one respondent
-for a task. A second user who responds through it receives HTTP 409.</p>
 <h4 id="dashboard-package-dependencies">Dashboard package
 dependencies</h4>
 <p><code>EF.FlowEngine.Dashboard</code> transitively pulls
@@ -899,84 +900,84 @@ multi-tenant.</li>
 <p>Unit tests validate individual node execution logic without database
 setup. Use <code>EF.FlowEngine.Testing</code> to build test
 contexts:</p>
-<div class="sourceCode" id="cb29"><pre
-class="sourceCode csharp"><code class="sourceCode cs"><span id="cb29-1"><a href="#cb29-1" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> testContext <span class="op">=</span> TestExecutionContext<span class="op">.</span><span class="fu">Create</span><span class="op">()</span></span>
-<span id="cb29-2"><a href="#cb29-2" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">WithEntity</span><span class="op">(</span><span class="kw">new</span> <span class="op">{</span> OrderId <span class="op">=</span> <span class="st">&quot;ORD-001&quot;</span><span class="op">,</span> Amount <span class="op">=</span> <span class="dv">5000</span> <span class="op">})</span></span>
-<span id="cb29-3"><a href="#cb29-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">WithContext</span><span class="op">(</span><span class="st">&quot;approvalThreshold&quot;</span><span class="op">,</span> <span class="dv">3000</span><span class="op">)</span></span>
-<span id="cb29-4"><a href="#cb29-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">Build</span><span class="op">();</span></span>
-<span id="cb29-5"><a href="#cb29-5" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb29-6"><a href="#cb29-6" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> executor <span class="op">=</span> <span class="kw">new</span> <span class="fu">FilterNodeExecutor</span><span class="op">();</span></span>
-<span id="cb29-7"><a href="#cb29-7" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> result <span class="op">=</span> await executor<span class="op">.</span><span class="fu">ExecuteAsync</span><span class="op">(</span>node<span class="op">,</span> testContext<span class="op">.</span><span class="fu">Instance</span><span class="op">,</span> testContext<span class="op">);</span> <span class="co">// node: a NodeDefinition</span></span>
-<span id="cb29-8"><a href="#cb29-8" aria-hidden="true" tabindex="-1"></a>Assert<span class="op">.</span><span class="fu">AreEqual</span><span class="op">(</span>DecisionOutcome<span class="op">.</span><span class="fu">Match</span><span class="op">,</span> result<span class="op">.</span><span class="fu">Outcome</span><span class="op">);</span></span></code></pre></div>
+<div class="sourceCode" id="cb31"><pre
+class="sourceCode csharp"><code class="sourceCode cs"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> testContext <span class="op">=</span> TestExecutionContext<span class="op">.</span><span class="fu">Create</span><span class="op">()</span></span>
+<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">WithEntity</span><span class="op">(</span><span class="kw">new</span> <span class="op">{</span> OrderId <span class="op">=</span> <span class="st">&quot;ORD-001&quot;</span><span class="op">,</span> Amount <span class="op">=</span> <span class="dv">5000</span> <span class="op">})</span></span>
+<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">WithContext</span><span class="op">(</span><span class="st">&quot;approvalThreshold&quot;</span><span class="op">,</span> <span class="dv">3000</span><span class="op">)</span></span>
+<span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a>    <span class="op">.</span><span class="fu">Build</span><span class="op">();</span></span>
+<span id="cb31-5"><a href="#cb31-5" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb31-6"><a href="#cb31-6" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> executor <span class="op">=</span> <span class="kw">new</span> <span class="fu">FilterNodeExecutor</span><span class="op">();</span></span>
+<span id="cb31-7"><a href="#cb31-7" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> result <span class="op">=</span> await executor<span class="op">.</span><span class="fu">ExecuteAsync</span><span class="op">(</span>node<span class="op">,</span> testContext<span class="op">.</span><span class="fu">Instance</span><span class="op">,</span> testContext<span class="op">);</span> <span class="co">// node: a NodeDefinition</span></span>
+<span id="cb31-8"><a href="#cb31-8" aria-hidden="true" tabindex="-1"></a>Assert<span class="op">.</span><span class="fu">AreEqual</span><span class="op">(</span>DecisionOutcome<span class="op">.</span><span class="fu">Match</span><span class="op">,</span> result<span class="op">.</span><span class="fu">Outcome</span><span class="op">);</span></span></code></pre></div>
 <p>For transient failures or store resilience, wrap the state store with
 <code>FaultableExecutionStateStore</code> to inject single-fault
 scenarios:</p>
-<div class="sourceCode" id="cb30"><pre
-class="sourceCode csharp"><code class="sourceCode cs"><span id="cb30-1"><a href="#cb30-1" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> faultable <span class="op">=</span> <span class="kw">new</span> <span class="fu">FaultableExecutionStateStore</span><span class="op">(</span>realStateStore<span class="op">);</span></span>
-<span id="cb30-2"><a href="#cb30-2" aria-hidden="true" tabindex="-1"></a>faultable<span class="op">.</span><span class="fu">FaultOnNextSave</span> <span class="op">=</span> <span class="kw">true</span><span class="op">;</span>  <span class="co">// Next save throws; auto-clears</span></span></code></pre></div>
+<div class="sourceCode" id="cb32"><pre
+class="sourceCode csharp"><code class="sourceCode cs"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> faultable <span class="op">=</span> <span class="kw">new</span> <span class="fu">FaultableExecutionStateStore</span><span class="op">(</span>realStateStore<span class="op">);</span></span>
+<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a>faultable<span class="op">.</span><span class="fu">FaultOnNextSave</span> <span class="op">=</span> <span class="kw">true</span><span class="op">;</span>  <span class="co">// Next save throws; auto-clears</span></span></code></pre></div>
 <h4 id="integration-tests">Integration Tests</h4>
 <p>Integration tests run complete workflows against real infrastructure
 (SQL, Redis, Cosmos). Use <strong>TestContainers</strong> to manage
 ephemeral databases per test assembly:</p>
-<div class="sourceCode" id="cb31"><pre
-class="sourceCode csharp"><code class="sourceCode cs"><span id="cb31-1"><a href="#cb31-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>TestClass<span class="op">]</span></span>
-<span id="cb31-2"><a href="#cb31-2" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>ClassInitialize<span class="op">]</span></span>
-<span id="cb31-3"><a href="#cb31-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> async Task <span class="fu">AssemblyInit</span><span class="op">(</span>TestContext _<span class="op">)</span></span>
-<span id="cb31-4"><a href="#cb31-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
-<span id="cb31-5"><a href="#cb31-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> sqlContainer <span class="op">=</span> <span class="kw">new</span> <span class="fu">MsSqlBuilder</span><span class="op">(</span><span class="st">&quot;mcr.microsoft.com/mssql/server:2025-latest&quot;</span><span class="op">).</span><span class="fu">Build</span><span class="op">();</span></span>
-<span id="cb31-6"><a href="#cb31-6" aria-hidden="true" tabindex="-1"></a>    await sqlContainer<span class="op">.</span><span class="fu">StartAsync</span><span class="op">();</span></span>
-<span id="cb31-7"><a href="#cb31-7" aria-hidden="true" tabindex="-1"></a>    _connectionString <span class="op">=</span> sqlContainer<span class="op">.</span><span class="fu">GetConnectionString</span><span class="op">();</span></span>
-<span id="cb31-8"><a href="#cb31-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb33"><pre
+class="sourceCode csharp"><code class="sourceCode cs"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>TestClass<span class="op">]</span></span>
+<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>ClassInitialize<span class="op">]</span></span>
+<span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="kw">static</span> async Task <span class="fu">AssemblyInit</span><span class="op">(</span>TestContext _<span class="op">)</span></span>
+<span id="cb33-4"><a href="#cb33-4" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb33-5"><a href="#cb33-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> sqlContainer <span class="op">=</span> <span class="kw">new</span> <span class="fu">MsSqlBuilder</span><span class="op">(</span><span class="st">&quot;mcr.microsoft.com/mssql/server:2025-latest&quot;</span><span class="op">).</span><span class="fu">Build</span><span class="op">();</span></span>
+<span id="cb33-6"><a href="#cb33-6" aria-hidden="true" tabindex="-1"></a>    await sqlContainer<span class="op">.</span><span class="fu">StartAsync</span><span class="op">();</span></span>
+<span id="cb33-7"><a href="#cb33-7" aria-hidden="true" tabindex="-1"></a>    _connectionString <span class="op">=</span> sqlContainer<span class="op">.</span><span class="fu">GetConnectionString</span><span class="op">();</span></span>
+<span id="cb33-8"><a href="#cb33-8" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
 <p>Build a fresh DI container per test with SQL providers:</p>
-<div class="sourceCode" id="cb32"><pre
-class="sourceCode csharp"><code class="sourceCode cs"><span id="cb32-1"><a href="#cb32-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>TestInitialize<span class="op">]</span></span>
-<span id="cb32-2"><a href="#cb32-2" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">TestInit</span><span class="op">()</span></span>
-<span id="cb32-3"><a href="#cb32-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
-<span id="cb32-4"><a href="#cb32-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> services <span class="op">=</span> <span class="kw">new</span> <span class="fu">ServiceCollection</span><span class="op">();</span></span>
-<span id="cb32-5"><a href="#cb32-5" aria-hidden="true" tabindex="-1"></a>    services<span class="op">.</span><span class="fu">AddDbContextFactory</span><span class="op">&lt;</span>MyDbContext<span class="op">&gt;(</span>o <span class="op">=&gt;</span> o<span class="op">.</span><span class="fu">UseSqlServer</span><span class="op">(</span>_connectionString<span class="op">));</span></span>
-<span id="cb32-6"><a href="#cb32-6" aria-hidden="true" tabindex="-1"></a>    services<span class="op">.</span><span class="fu">AddFlowEngine</span><span class="op">()</span></span>
-<span id="cb32-7"><a href="#cb32-7" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">UseStateStoreSql</span><span class="op">&lt;</span>MyDbContext<span class="op">&gt;()</span></span>
-<span id="cb32-8"><a href="#cb32-8" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">UseLockProviderSql</span><span class="op">&lt;</span>MyDbContext<span class="op">&gt;()</span></span>
-<span id="cb32-9"><a href="#cb32-9" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">UseWorkflowRegistrySql</span><span class="op">&lt;</span>MyDbContext<span class="op">&gt;()</span></span>
-<span id="cb32-10"><a href="#cb32-10" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">AddHttpClient</span><span class="op">(</span><span class="st">&quot;api&quot;</span><span class="op">);</span></span>
-<span id="cb32-11"><a href="#cb32-11" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb32-12"><a href="#cb32-12" aria-hidden="true" tabindex="-1"></a>    _provider <span class="op">=</span> services<span class="op">.</span><span class="fu">BuildServiceProvider</span><span class="op">();</span></span>
-<span id="cb32-13"><a href="#cb32-13" aria-hidden="true" tabindex="-1"></a>    _engine <span class="op">=</span> _provider<span class="op">.</span><span class="fu">GetRequiredService</span><span class="op">&lt;</span>IFlowEngine<span class="op">&gt;();</span></span>
-<span id="cb32-14"><a href="#cb32-14" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb34"><pre
+class="sourceCode csharp"><code class="sourceCode cs"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a><span class="op">[</span>TestInitialize<span class="op">]</span></span>
+<span id="cb34-2"><a href="#cb34-2" aria-hidden="true" tabindex="-1"></a><span class="kw">public</span> <span class="dt">void</span> <span class="fu">TestInit</span><span class="op">()</span></span>
+<span id="cb34-3"><a href="#cb34-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb34-4"><a href="#cb34-4" aria-hidden="true" tabindex="-1"></a>    <span class="dt">var</span> services <span class="op">=</span> <span class="kw">new</span> <span class="fu">ServiceCollection</span><span class="op">();</span></span>
+<span id="cb34-5"><a href="#cb34-5" aria-hidden="true" tabindex="-1"></a>    services<span class="op">.</span><span class="fu">AddDbContextFactory</span><span class="op">&lt;</span>MyDbContext<span class="op">&gt;(</span>o <span class="op">=&gt;</span> o<span class="op">.</span><span class="fu">UseSqlServer</span><span class="op">(</span>_connectionString<span class="op">));</span></span>
+<span id="cb34-6"><a href="#cb34-6" aria-hidden="true" tabindex="-1"></a>    services<span class="op">.</span><span class="fu">AddFlowEngine</span><span class="op">()</span></span>
+<span id="cb34-7"><a href="#cb34-7" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">UseStateStoreSql</span><span class="op">&lt;</span>MyDbContext<span class="op">&gt;()</span></span>
+<span id="cb34-8"><a href="#cb34-8" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">UseLockProviderSql</span><span class="op">&lt;</span>MyDbContext<span class="op">&gt;()</span></span>
+<span id="cb34-9"><a href="#cb34-9" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">UseWorkflowRegistrySql</span><span class="op">&lt;</span>MyDbContext<span class="op">&gt;()</span></span>
+<span id="cb34-10"><a href="#cb34-10" aria-hidden="true" tabindex="-1"></a>        <span class="op">.</span><span class="fu">AddHttpClient</span><span class="op">(</span><span class="st">&quot;api&quot;</span><span class="op">);</span></span>
+<span id="cb34-11"><a href="#cb34-11" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb34-12"><a href="#cb34-12" aria-hidden="true" tabindex="-1"></a>    _provider <span class="op">=</span> services<span class="op">.</span><span class="fu">BuildServiceProvider</span><span class="op">();</span></span>
+<span id="cb34-13"><a href="#cb34-13" aria-hidden="true" tabindex="-1"></a>    _engine <span class="op">=</span> _provider<span class="op">.</span><span class="fu">GetRequiredService</span><span class="op">&lt;</span>IFlowEngine<span class="op">&gt;();</span></span>
+<span id="cb34-14"><a href="#cb34-14" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
 <p>All 19 built-in node executors are registered by
 <code>AddFlowEngine()</code> — you do not need to enumerate them.</p>
 <h4 id="testing-human-workflows">Testing human workflows</h4>
-<div class="sourceCode" id="cb33"><pre
-class="sourceCode csharp"><code class="sourceCode cs"><span id="cb33-1"><a href="#cb33-1" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> instance <span class="op">=</span> await _engine<span class="op">.</span><span class="fu">StartAsync</span><span class="op">(</span><span class="kw">new</span> StartRequest</span>
-<span id="cb33-2"><a href="#cb33-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
-<span id="cb33-3"><a href="#cb33-3" aria-hidden="true" tabindex="-1"></a>    WorkflowId <span class="op">=</span> <span class="st">&quot;approval-flow&quot;</span><span class="op">,</span></span>
-<span id="cb33-4"><a href="#cb33-4" aria-hidden="true" tabindex="-1"></a>    Entity     <span class="op">=</span> <span class="kw">new</span> JsonContextValue <span class="op">{</span> Value <span class="op">=</span> JsonSerializer<span class="op">.</span><span class="fu">SerializeToElement</span><span class="op">(</span>order<span class="op">)</span> <span class="op">}</span></span>
-<span id="cb33-5"><a href="#cb33-5" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span>
-<span id="cb33-6"><a href="#cb33-6" aria-hidden="true" tabindex="-1"></a>Assert<span class="op">.</span><span class="fu">AreEqual</span><span class="op">(</span>ExecStatus<span class="op">.</span><span class="fu">Suspended</span><span class="op">,</span> instance<span class="op">.</span><span class="fu">Status</span><span class="op">);</span></span>
-<span id="cb33-7"><a href="#cb33-7" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb33-8"><a href="#cb33-8" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> user <span class="op">=</span> <span class="kw">new</span> <span class="fu">ClaimsPrincipal</span><span class="op">(</span><span class="kw">new</span> <span class="fu">ClaimsIdentity</span><span class="op">([</span><span class="kw">new</span> <span class="fu">Claim</span><span class="op">(</span><span class="st">&quot;sub&quot;</span><span class="op">,</span> <span class="st">&quot;reviewer-1&quot;</span><span class="op">)],</span> <span class="st">&quot;Test&quot;</span><span class="op">));</span></span>
-<span id="cb33-9"><a href="#cb33-9" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> respondentOptions <span class="op">=</span> <span class="kw">new</span> <span class="fu">FlowEngineHumanTaskRespondentOptions</span><span class="op">();</span></span>
-<span id="cb33-10"><a href="#cb33-10" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> respondentId <span class="op">=</span> respondentOptions<span class="op">.</span><span class="fu">ResolveRespondent</span><span class="op">(</span>user<span class="op">)</span></span>
-<span id="cb33-11"><a href="#cb33-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">??</span> <span class="kw">throw</span> <span class="kw">new</span> <span class="fu">InvalidOperationException</span><span class="op">(</span><span class="st">&quot;The test principal needs a stable respondent claim.&quot;</span><span class="op">);</span></span>
-<span id="cb33-12"><a href="#cb33-12" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb33-13"><a href="#cb33-13" aria-hidden="true" tabindex="-1"></a><span class="co">// The store records the response and, once quorum is reached, resumes the instance itself.</span></span>
-<span id="cb33-14"><a href="#cb33-14" aria-hidden="true" tabindex="-1"></a><span class="co">// Do not call ResumeAsync for a human task.</span></span>
-<span id="cb33-15"><a href="#cb33-15" aria-hidden="true" tabindex="-1"></a>await _humanTasks<span class="op">.</span><span class="fu">SubmitResponseAsync</span><span class="op">(</span></span>
-<span id="cb33-16"><a href="#cb33-16" aria-hidden="true" tabindex="-1"></a>    instance<span class="op">.</span><span class="fu">PendingHumanTaskId</span><span class="op">!,</span></span>
-<span id="cb33-17"><a href="#cb33-17" aria-hidden="true" tabindex="-1"></a>    responseToken<span class="op">:</span> <span class="kw">null</span><span class="op">,</span></span>
-<span id="cb33-18"><a href="#cb33-18" aria-hidden="true" tabindex="-1"></a>    formValues<span class="op">:</span>    JsonSerializer<span class="op">.</span><span class="fu">SerializeToElement</span><span class="op">(</span><span class="kw">new</span> <span class="op">{</span> decision <span class="op">=</span> <span class="st">&quot;approved&quot;</span> <span class="op">}),</span></span>
-<span id="cb33-19"><a href="#cb33-19" aria-hidden="true" tabindex="-1"></a>    respondedBy<span class="op">:</span>   respondentId<span class="op">);</span></span>
-<span id="cb33-20"><a href="#cb33-20" aria-hidden="true" tabindex="-1"></a></span>
-<span id="cb33-21"><a href="#cb33-21" aria-hidden="true" tabindex="-1"></a>instance <span class="op">=</span> <span class="op">(</span>await _stateStore<span class="op">.</span><span class="fu">LoadAsync</span><span class="op">(</span>instance<span class="op">.</span><span class="fu">InstanceId</span><span class="op">))!;</span></span>
-<span id="cb33-22"><a href="#cb33-22" aria-hidden="true" tabindex="-1"></a>Assert<span class="op">.</span><span class="fu">AreEqual</span><span class="op">(</span>ExecStatus<span class="op">.</span><span class="fu">Completed</span><span class="op">,</span> instance<span class="op">.</span><span class="fu">Status</span><span class="op">);</span></span></code></pre></div>
+<div class="sourceCode" id="cb35"><pre
+class="sourceCode csharp"><code class="sourceCode cs"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> instance <span class="op">=</span> await _engine<span class="op">.</span><span class="fu">StartAsync</span><span class="op">(</span><span class="kw">new</span> StartRequest</span>
+<span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a>    WorkflowId <span class="op">=</span> <span class="st">&quot;approval-flow&quot;</span><span class="op">,</span></span>
+<span id="cb35-4"><a href="#cb35-4" aria-hidden="true" tabindex="-1"></a>    Entity     <span class="op">=</span> <span class="kw">new</span> JsonContextValue <span class="op">{</span> Value <span class="op">=</span> JsonSerializer<span class="op">.</span><span class="fu">SerializeToElement</span><span class="op">(</span>order<span class="op">)</span> <span class="op">}</span></span>
+<span id="cb35-5"><a href="#cb35-5" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span>
+<span id="cb35-6"><a href="#cb35-6" aria-hidden="true" tabindex="-1"></a>Assert<span class="op">.</span><span class="fu">AreEqual</span><span class="op">(</span>ExecStatus<span class="op">.</span><span class="fu">Suspended</span><span class="op">,</span> instance<span class="op">.</span><span class="fu">Status</span><span class="op">);</span></span>
+<span id="cb35-7"><a href="#cb35-7" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb35-8"><a href="#cb35-8" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> user <span class="op">=</span> <span class="kw">new</span> <span class="fu">ClaimsPrincipal</span><span class="op">(</span><span class="kw">new</span> <span class="fu">ClaimsIdentity</span><span class="op">([</span><span class="kw">new</span> <span class="fu">Claim</span><span class="op">(</span><span class="st">&quot;sub&quot;</span><span class="op">,</span> <span class="st">&quot;reviewer-1&quot;</span><span class="op">)],</span> <span class="st">&quot;Test&quot;</span><span class="op">));</span></span>
+<span id="cb35-9"><a href="#cb35-9" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> respondentOptions <span class="op">=</span> <span class="kw">new</span> <span class="fu">FlowEngineHumanTaskRespondentOptions</span><span class="op">();</span></span>
+<span id="cb35-10"><a href="#cb35-10" aria-hidden="true" tabindex="-1"></a><span class="dt">var</span> respondentId <span class="op">=</span> respondentOptions<span class="op">.</span><span class="fu">ResolveRespondent</span><span class="op">(</span>user<span class="op">)</span></span>
+<span id="cb35-11"><a href="#cb35-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">??</span> <span class="kw">throw</span> <span class="kw">new</span> <span class="fu">InvalidOperationException</span><span class="op">(</span><span class="st">&quot;The test principal needs a stable respondent claim.&quot;</span><span class="op">);</span></span>
+<span id="cb35-12"><a href="#cb35-12" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb35-13"><a href="#cb35-13" aria-hidden="true" tabindex="-1"></a><span class="co">// The store records the response and, once quorum is reached, resumes the instance itself.</span></span>
+<span id="cb35-14"><a href="#cb35-14" aria-hidden="true" tabindex="-1"></a><span class="co">// Do not call ResumeAsync for a human task.</span></span>
+<span id="cb35-15"><a href="#cb35-15" aria-hidden="true" tabindex="-1"></a>await _humanTasks<span class="op">.</span><span class="fu">SubmitResponseAsync</span><span class="op">(</span></span>
+<span id="cb35-16"><a href="#cb35-16" aria-hidden="true" tabindex="-1"></a>    instance<span class="op">.</span><span class="fu">PendingHumanTaskId</span><span class="op">!,</span></span>
+<span id="cb35-17"><a href="#cb35-17" aria-hidden="true" tabindex="-1"></a>    responseToken<span class="op">:</span> <span class="kw">null</span><span class="op">,</span></span>
+<span id="cb35-18"><a href="#cb35-18" aria-hidden="true" tabindex="-1"></a>    formValues<span class="op">:</span>    JsonSerializer<span class="op">.</span><span class="fu">SerializeToElement</span><span class="op">(</span><span class="kw">new</span> <span class="op">{</span> decision <span class="op">=</span> <span class="st">&quot;approved&quot;</span> <span class="op">}),</span></span>
+<span id="cb35-19"><a href="#cb35-19" aria-hidden="true" tabindex="-1"></a>    respondedBy<span class="op">:</span>   respondentId<span class="op">);</span></span>
+<span id="cb35-20"><a href="#cb35-20" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb35-21"><a href="#cb35-21" aria-hidden="true" tabindex="-1"></a>instance <span class="op">=</span> <span class="op">(</span>await _stateStore<span class="op">.</span><span class="fu">LoadAsync</span><span class="op">(</span>instance<span class="op">.</span><span class="fu">InstanceId</span><span class="op">))!;</span></span>
+<span id="cb35-22"><a href="#cb35-22" aria-hidden="true" tabindex="-1"></a>Assert<span class="op">.</span><span class="fu">AreEqual</span><span class="op">(</span>ExecStatus<span class="op">.</span><span class="fu">Completed</span><span class="op">,</span> instance<span class="op">.</span><span class="fu">Status</span><span class="op">);</span></span></code></pre></div>
 <p><strong>Reference implementation:</strong> the source repository
 includes 9 realistic end-to-end use cases covering healthcare, loans,
 e-commerce, AI, compliance, scheduling, and orchestration patterns.</p>
 <h4 id="in-memory-testing-for-local-development">In-Memory Testing for
 Local Development</h4>
 <p>For fast local unit/integration tests without containers:</p>
-<div class="sourceCode" id="cb34"><pre
-class="sourceCode csharp"><code class="sourceCode cs"><span id="cb34-1"><a href="#cb34-1" aria-hidden="true" tabindex="-1"></a>services<span class="op">.</span><span class="fu">AddFlowEngine</span><span class="op">().</span><span class="fu">UseAllInMemoryProviders</span><span class="op">();</span></span></code></pre></div>
+<div class="sourceCode" id="cb36"><pre
+class="sourceCode csharp"><code class="sourceCode cs"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a>services<span class="op">.</span><span class="fu">AddFlowEngine</span><span class="op">().</span><span class="fu">UseAllInMemoryProviders</span><span class="op">();</span></span></code></pre></div>
 <p><strong>Important:</strong> in-memory providers are not distributed —
 use only for single-instance local development and unit tests. For
 multi-instance or production, use SQL / Redis / Cosmos providers.</p>
@@ -994,23 +995,23 @@ environment lacks the required infrastructure.</p>
 <p>Use <code>AddFlowEngineTesting()</code> from
 <code>EF.FlowEngine.Testing</code> inside <code>ConfigureServices</code>
 to replace the engine with a no-op stub:</p>
-<div class="sourceCode" id="cb35"><pre
-class="sourceCode csharp"><code class="sourceCode cs"><span id="cb35-1"><a href="#cb35-1" aria-hidden="true" tabindex="-1"></a><span class="co">// In your WebApplicationFactory subclass:</span></span>
-<span id="cb35-2"><a href="#cb35-2" aria-hidden="true" tabindex="-1"></a><span class="kw">protected</span> <span class="kw">override</span> <span class="dt">void</span> <span class="fu">ConfigureWebHost</span><span class="op">(</span>IWebHostBuilder builder<span class="op">)</span></span>
-<span id="cb35-3"><a href="#cb35-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
-<span id="cb35-4"><a href="#cb35-4" aria-hidden="true" tabindex="-1"></a>    builder<span class="op">.</span><span class="fu">ConfigureServices</span><span class="op">(</span>services <span class="op">=&gt;</span></span>
-<span id="cb35-5"><a href="#cb35-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
-<span id="cb35-6"><a href="#cb35-6" aria-hidden="true" tabindex="-1"></a>        <span class="co">// Replaces IFlowEngine with NullFlowEngine (all methods return</span></span>
-<span id="cb35-7"><a href="#cb35-7" aria-hidden="true" tabindex="-1"></a>        <span class="co">// ExecStatus.Completed immediately) and removes the four background</span></span>
-<span id="cb35-8"><a href="#cb35-8" aria-hidden="true" tabindex="-1"></a>        <span class="co">// hosted services: FlowEngineInitializationService, ExecutionSweepService,</span></span>
-<span id="cb35-9"><a href="#cb35-9" aria-hidden="true" tabindex="-1"></a>        <span class="co">// LeaseRenewalService, FlowEngineShutdownService.</span></span>
-<span id="cb35-10"><a href="#cb35-10" aria-hidden="true" tabindex="-1"></a>        services<span class="op">.</span><span class="fu">AddFlowEngineTesting</span><span class="op">();</span></span>
-<span id="cb35-11"><a href="#cb35-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">});</span></span>
-<span id="cb35-12"><a href="#cb35-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
+<div class="sourceCode" id="cb37"><pre
+class="sourceCode csharp"><code class="sourceCode cs"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a><span class="co">// In your WebApplicationFactory subclass:</span></span>
+<span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a><span class="kw">protected</span> <span class="kw">override</span> <span class="dt">void</span> <span class="fu">ConfigureWebHost</span><span class="op">(</span>IWebHostBuilder builder<span class="op">)</span></span>
+<span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
+<span id="cb37-4"><a href="#cb37-4" aria-hidden="true" tabindex="-1"></a>    builder<span class="op">.</span><span class="fu">ConfigureServices</span><span class="op">(</span>services <span class="op">=&gt;</span></span>
+<span id="cb37-5"><a href="#cb37-5" aria-hidden="true" tabindex="-1"></a>    <span class="op">{</span></span>
+<span id="cb37-6"><a href="#cb37-6" aria-hidden="true" tabindex="-1"></a>        <span class="co">// Replaces IFlowEngine with NullFlowEngine (all methods return</span></span>
+<span id="cb37-7"><a href="#cb37-7" aria-hidden="true" tabindex="-1"></a>        <span class="co">// ExecStatus.Completed immediately) and removes the four background</span></span>
+<span id="cb37-8"><a href="#cb37-8" aria-hidden="true" tabindex="-1"></a>        <span class="co">// hosted services: FlowEngineInitializationService, ExecutionSweepService,</span></span>
+<span id="cb37-9"><a href="#cb37-9" aria-hidden="true" tabindex="-1"></a>        <span class="co">// LeaseRenewalService, FlowEngineShutdownService.</span></span>
+<span id="cb37-10"><a href="#cb37-10" aria-hidden="true" tabindex="-1"></a>        services<span class="op">.</span><span class="fu">AddFlowEngineTesting</span><span class="op">();</span></span>
+<span id="cb37-11"><a href="#cb37-11" aria-hidden="true" tabindex="-1"></a>    <span class="op">});</span></span>
+<span id="cb37-12"><a href="#cb37-12" aria-hidden="true" tabindex="-1"></a><span class="op">}</span></span></code></pre></div>
 <p>To suppress only the background services while keeping the real
 engine (e.g. you control init and sweep explicitly):</p>
-<div class="sourceCode" id="cb36"><pre
-class="sourceCode csharp"><code class="sourceCode cs"><span id="cb36-1"><a href="#cb36-1" aria-hidden="true" tabindex="-1"></a>services<span class="op">.</span><span class="fu">RemoveFlowEngineHostedServices</span><span class="op">();</span></span></code></pre></div>
+<div class="sourceCode" id="cb38"><pre
+class="sourceCode csharp"><code class="sourceCode cs"><span id="cb38-1"><a href="#cb38-1" aria-hidden="true" tabindex="-1"></a>services<span class="op">.</span><span class="fu">RemoveFlowEngineHostedServices</span><span class="op">();</span></span></code></pre></div>
 <h3 id="known-issues">Known issues</h3>
 <h4
 id="roslyn-version-conflict-with-microsoftentityframeworkcoredesign">Roslyn
@@ -1025,11 +1026,11 @@ older <code>Microsoft.CodeAnalysis.Workspaces 5.0.0</code>. Pinning only
 <code>dotnet ef migrations add</code> then crashes with
 <code>TypeLoadException: Method 'ReduceExtensionMember' ... not have an implementation</code>.
 Pin <strong>all four</strong> Roslyn packages to 5.12.0:</p>
-<div class="sourceCode" id="cb37"><pre
-class="sourceCode xml"><code class="sourceCode xml"><span id="cb37-1"><a href="#cb37-1" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">PackageVersion</span> <span class="ot">Include=</span><span class="st">&quot;Microsoft.CodeAnalysis.Common&quot;</span>            <span class="ot">Version=</span><span class="st">&quot;5.12.0&quot;</span> /&gt;</span>
-<span id="cb37-2"><a href="#cb37-2" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">PackageVersion</span> <span class="ot">Include=</span><span class="st">&quot;Microsoft.CodeAnalysis.CSharp&quot;</span>            <span class="ot">Version=</span><span class="st">&quot;5.12.0&quot;</span> /&gt;</span>
-<span id="cb37-3"><a href="#cb37-3" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">PackageVersion</span> <span class="ot">Include=</span><span class="st">&quot;Microsoft.CodeAnalysis.Workspaces.Common&quot;</span> <span class="ot">Version=</span><span class="st">&quot;5.12.0&quot;</span> /&gt;</span>
-<span id="cb37-4"><a href="#cb37-4" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">PackageVersion</span> <span class="ot">Include=</span><span class="st">&quot;Microsoft.CodeAnalysis.CSharp.Workspaces&quot;</span> <span class="ot">Version=</span><span class="st">&quot;5.12.0&quot;</span> /&gt;</span></code></pre></div>
+<div class="sourceCode" id="cb39"><pre
+class="sourceCode xml"><code class="sourceCode xml"><span id="cb39-1"><a href="#cb39-1" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">PackageVersion</span> <span class="ot">Include=</span><span class="st">&quot;Microsoft.CodeAnalysis.Common&quot;</span>            <span class="ot">Version=</span><span class="st">&quot;5.12.0&quot;</span> /&gt;</span>
+<span id="cb39-2"><a href="#cb39-2" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">PackageVersion</span> <span class="ot">Include=</span><span class="st">&quot;Microsoft.CodeAnalysis.CSharp&quot;</span>            <span class="ot">Version=</span><span class="st">&quot;5.12.0&quot;</span> /&gt;</span>
+<span id="cb39-3"><a href="#cb39-3" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">PackageVersion</span> <span class="ot">Include=</span><span class="st">&quot;Microsoft.CodeAnalysis.Workspaces.Common&quot;</span> <span class="ot">Version=</span><span class="st">&quot;5.12.0&quot;</span> /&gt;</span>
+<span id="cb39-4"><a href="#cb39-4" aria-hidden="true" tabindex="-1"></a>&lt;<span class="kw">PackageVersion</span> <span class="ot">Include=</span><span class="st">&quot;Microsoft.CodeAnalysis.CSharp.Workspaces&quot;</span> <span class="ot">Version=</span><span class="st">&quot;5.12.0&quot;</span> /&gt;</span></code></pre></div>
 <p>Plus an explicit <code>&lt;PackageReference&gt;</code> to all four in
 the project that runs <code>dotnet ef</code>. The error is misleading
 because <code>dotnet restore</code> succeeds with only two pins.</p>

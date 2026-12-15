@@ -482,7 +482,7 @@ UseRetentionPolicy(RetentionPolicy? policy = null)
 <li>Sets the version, remaps visit counts with <code>RemapVisitCounts</code> (a renamed node keeps its count; a merge keeps the larger), sets the current node, appends the record and saves.</li>
 </ol>
 <p><strong><code>MigrateInstancesAsync</code></strong> queries up to <code>maxInstances</code> instances of <code>workflowId@fromVersion</code>, migrates each non-terminal one, and reports <code>Migrated</code> ids and <code>Failed</code> messages in a <code>BulkMigrationResult</code> (with <code>TotalConsidered</code> and <code>DryRun</code>).</p>
-<p><strong><code>DeleteWorkflowVersionAsync</code></strong> throws <code>InvalidOperationException</code> when the version has any Running or Suspended instance, transitions an Active definition to Draft, then calls <code>IWorkflowRegistry.DeleteAsync</code>.</p>
+<p><strong><code>DeleteWorkflowVersionAsync</code></strong> throws when the version has any Queued, Running or Suspended instance or is not a Draft, then calls <code>IWorkflowRegistry.DeleteAsync</code>.</p>
 <p><strong><code>ReplayFromDeadLetterAsync</code></strong> requires a registered <code>IDeadLetterStore</code> (else <code>InvalidOperationException</code>), claims the instance and sets it Running with the error cleared (only if its status and node are unchanged), removes it from the dead-letter store, and runs the loop, which re-runs the failed node.</p>
 <hr />
 <h2>12. Supporting infrastructure interfaces</h2>
@@ -517,7 +517,11 @@ public class WorkflowDefinitionValidationException : Exception
     public IReadOnlyList&lt;WorkflowDefinitionError&gt; Details { get; }
     public IReadOnlyList&lt;string&gt; Errors { get; }
 }
-public class WorkflowDefinitionMutationException : Exception { public WorkflowDefinitionMutationException(string id, string version); }
+public class WorkflowDefinitionMutationException : InvalidOperationException
+{
+    public WorkflowDefinitionMutationException(string id, string version);
+    public WorkflowDefinitionMutationException(string message);
+}
 public class HumanTaskClosedException : InvalidOperationException { public HumanTaskClosedException(string taskId); }
 </code></pre>
 <hr />

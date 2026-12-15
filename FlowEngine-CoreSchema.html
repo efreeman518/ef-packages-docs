@@ -2420,7 +2420,16 @@ public interface IWorkflowRegistry
     /// &lt;/summary&gt;
     /// &lt;param name="definition"&gt;The workflow definition to save.&lt;/param&gt;
     /// &lt;param name="ct"&gt;Cancellation token.&lt;/param&gt;
-    Task SaveAsync(WorkflowDefinition definition, CancellationToken ct = default);
+    Task&lt;WorkflowDefinition&gt; SaveAsync(WorkflowDefinition definition, CancellationToken ct = default,
+        WorkflowRevisionMatch? expectedRevision = null);
+
+    Task&lt;WorkflowDefinition&gt; CreateAsync(WorkflowDefinition definition, CancellationToken ct = default);
+
+    Task&lt;WorkflowDefinition?&gt; GetRevisionAsync(
+        string id, string version, Guid? revisionId, CancellationToken ct = default);
+
+    Task&lt;WorkflowRegistryPageResult&gt; ListPageAsync(
+        int pageSize, string? cursor = null, DefinitionStatus? status = null, CancellationToken ct = default);
 
     /// &lt;summary&gt;
     /// Returns all definitions matching the optional &lt;paramref name="idFilter"/&gt; and
@@ -2444,7 +2453,8 @@ public interface IWorkflowRegistry
     ///   &lt;item&gt;&lt;see cref="DefinitionStatus.Archived"/&gt; -&gt; &lt;see cref="DefinitionStatus.Draft"/&gt; (back to editable, never passing through Active)&lt;/item&gt;
     /// &lt;/list&gt;
     /// Archiving prevents new instances from being started; any in-flight instances continue normally.
-    /// Throws &lt;see cref="InvalidOperationException"/&gt; for disallowed transitions or missing definitions.
+    /// Throws &lt;see cref="WorkflowDefinitionMutationException"/&gt; for disallowed transitions or
+    /// &lt;see cref="WorkflowNotFoundException"/&gt; for missing definitions.
     /// &lt;/summary&gt;
     /// &lt;param name="id"&gt;Workflow definition ID.&lt;/param&gt;
     /// &lt;param name="version"&gt;Exact version string.&lt;/param&gt;
@@ -2454,12 +2464,12 @@ public interface IWorkflowRegistry
         string id,
         string version,
         DefinitionStatus newStatus,
-        CancellationToken ct = default);
+        CancellationToken ct = default, WorkflowRevisionMatch? expectedRevision = null);
 
     /// &lt;summary&gt;
-    /// Removes a workflow definition from the registry.
+    /// Hides a workflow definition from the current catalog and retains its revisions.
     /// Implementations should only allow deletion of &lt;see cref="DefinitionStatus.Draft"/&gt; definitions.
-    /// For safe deletion of Active definitions (with live-instance guard), use
+    /// For safe deletion of a Draft (with live-instance guard), use
     /// &lt;c&gt;IFlowEngine.DeleteWorkflowVersionAsync&lt;/c&gt; instead.
     /// &lt;/summary&gt;
     /// &lt;param name="id"&gt;Workflow definition ID.&lt;/param&gt;
@@ -2468,7 +2478,7 @@ public interface IWorkflowRegistry
     Task DeleteAsync(
         string id,
         string version,
-        CancellationToken ct = default);
+        CancellationToken ct = default, WorkflowRevisionMatch? expectedRevision = null);
 }
 
 
@@ -2522,8 +2532,7 @@ public enum DefinitionStatus
     /// Retired; no new instances may be started against this definition.
     /// Any in-flight instances that were already running when the definition was archived
     /// will continue to completion normally - archiving only gates the creation of new instances.
-    /// An Archived definition is immutable and cannot be deleted directly; move it to Draft first
-    /// (IFlowEngine.DeleteWorkflowVersionAsync does this for a guarded delete).
+    /// An Archived definition is immutable and cannot be deleted; only a Draft can be.
     /// Use &lt;see cref="IWorkflowRegistry.TransitionStatusAsync"/&gt; to return it to
     /// &lt;see cref="Active"/&gt; if re-activation is needed.
     /// &lt;/summary&gt;
@@ -2531,13 +2540,12 @@ public enum DefinitionStatus
 }
 
 // Default registry: EF.FlowEngine/Impl/InMemoryWorkflowRegistry.cs (thread-safe, lost on restart).
-// SaveAsync validates with WorkflowDefinitionValidator.ValidateAndThrow; it also implements
+// SaveAsync validates with WorkflowDefinitionValidator.ValidateForWriteAndThrow; it also implements
 // TransitionStatusAsync and DeleteAsync. Exact versions, "1.*" prefixes and latest Active lookups.
 // Every registry makes each guard and its write atomic (the File and JSON-file registries within one
 // process only): a concurrent save or delete that finds the version Active or Archived, or a
 // transition the rules refuse from the status it finds, throws the guard's exception
-// (WorkflowDefinitionMutationException for a save, InvalidOperationException for a transition or
-// delete) instead of overwriting it.
+// (WorkflowDefinitionMutationException, a subtype of InvalidOperationException) instead of overwriting it.
 
 // ── INodeExecutorRegistry ──────────────────────────────────────────────────────
 
@@ -2847,16 +2855,16 @@ use a persistent registry so workflow definitions survive restarts.</p>
 <h3>Storage</h3>
 <p>Definitions live in the consumer's <code>DbContext</code>, which implements <code>IFlowEngineStateDbContext</code> and calls
 <code>modelBuilder.ApplyFlowEngineState()</code> (both in <code>EF.FlowEngine.StateStore.Sql</code>). The table is
-<code>FlowEngineWorkflowRow</code> (<code>EF.FlowEngine.StateStore.Sql/FlowEngineRows.cs</code>): <code>CompositeKey</code>
-(primary key, <code>{id}@{version}</code>, max 256), <code>WorkflowId</code> (max 128), <code>Status</code> (integer
-<code>DefinitionStatus</code>), <code>Data</code> (the full definition as JSON) and <code>Revision</code> (<code>bigint</code>, incremented by every write; the optimistic concurrency token).</p>
+<code>Workflows</code>. Each visible head has a <code>CompositeKey</code>, workflow ID, publication status,
+definition JSON and an optimistic concurrency token. The registry reads older literal keys and writes
+encoded keys for new definitions. <code>FlowEngineWorkflowRevisions</code> stores retained definition JSON by revision key.</p>
 <h3>Behaviour</h3>
 <ul>
 <li><code>SqlWorkflowRegistry&lt;TContext&gt;</code> takes an <code>IDbContextFactory&lt;TContext&gt;</code>.</li>
 <li><code>GetAsync</code>: an exact version matches <code>CompositeKey</code> in any status; <code>null</code> or a <code>"2.*"</code> prefix loads the Active rows for the id and picks the highest <code>Version</code> string in application code (there is no version sort column).
 Versions are ordered by <code>WorkflowVersionComparer</code> (numeric segments, a numeric segment below a text one, prerelease below release), so <code>"1.10.0"</code> is newer than <code>"1.9.0"</code>.</li>
-<li><code>SaveAsync</code> validates with <code>WorkflowDefinitionValidator.ValidateAndThrow</code>, inserts or updates the row, and throws <code>WorkflowDefinitionMutationException</code> when the existing row is Active or Archived. The update is one statement whose <code>WHERE</code> excludes Active and Archived rows. When it matches no row, the save throws only if the row is Active or Archived, inserts if the row is absent, and otherwise retries; an insert that loses to a concurrent insert (primary key violation) retries against the winner's row.</li>
-<li><code>TransitionStatusAsync</code> follows <code>WorkflowStatusTransitions</code> (Draft &lt;-&gt; Active, Active &lt;-&gt; Archived, Archived -&gt; Draft) and rewrites the status inside the JSON too; the update is conditioned on the <code>Revision</code> as read, and a lost race re-reads and re-validates. <code>DeleteAsync</code> refuses an Active or Archived row with a conditional <code>DELETE</code>, retrying when a concurrent save inserted the row after it.</li>
+<li><code>SaveAsync</code> creates an immutable revision and updates the visible head in one transaction. An existing head must be Draft, and a supplied revision precondition must match.</li>
+<li><code>TransitionStatusAsync</code> conditionally updates publication status on the head. <code>DeleteAsync</code> conditionally removes a Draft head and keeps its revisions.</li>
 <li><code>EnsureCreatedAsync</code> (<code>IFlowEngineInitializable</code>) calls <code>Database.EnsureCreatedAsync</code>.</li>
 </ul>
 <h3>Registration</h3>
