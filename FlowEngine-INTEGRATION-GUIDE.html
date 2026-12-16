@@ -455,7 +455,7 @@ class="sourceCode csharp"><code class="sourceCode cs"><span id="cb11-1"><a href=
 <span id="cb11-2"><a href="#cb11-2" aria-hidden="true" tabindex="-1"></a><span class="op">{</span></span>
 <span id="cb11-3"><a href="#cb11-3" aria-hidden="true" tabindex="-1"></a>    opts<span class="op">.</span><span class="fu">Directory</span>                <span class="op">=</span> <span class="st">&quot;Workflows&quot;</span><span class="op">;</span></span>
 <span id="cb11-4"><a href="#cb11-4" aria-hidden="true" tabindex="-1"></a>    opts<span class="op">.</span><span class="fu">SearchPattern</span>            <span class="op">=</span> <span class="st">&quot;*.json&quot;</span><span class="op">;</span></span>
-<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>    opts<span class="op">.</span><span class="fu">ActivateOnSeed</span>           <span class="op">=</span> <span class="kw">true</span><span class="op">;</span>   <span class="co">// saves as Draft, then transitions → Active</span></span>
+<span id="cb11-5"><a href="#cb11-5" aria-hidden="true" tabindex="-1"></a>    opts<span class="op">.</span><span class="fu">ActivateOnSeed</span>           <span class="op">=</span> <span class="kw">true</span><span class="op">;</span>   <span class="co">// saves the definition directly as Active</span></span>
 <span id="cb11-6"><a href="#cb11-6" aria-hidden="true" tabindex="-1"></a>    opts<span class="op">.</span><span class="fu">OverwriteExistingVersion</span> <span class="op">=</span> <span class="kw">false</span><span class="op">;</span>  <span class="co">// skip on duplicates</span></span>
 <span id="cb11-7"><a href="#cb11-7" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span></code></pre></div>
 <p>Each file is saved through the workflow registry, so it gets the same
@@ -466,7 +466,8 @@ A seeded definition that fails validation fails host startup with
 <code>Details</code> for codes such as
 <code>CLIENT_NOT_REGISTERED</code> or <code>DEFINITION_INVALID</code>);
 it is not logged and skipped. A file that cannot be read or deserialized
-is still logged and skipped.</p>
+also fails host startup, with an <code>InvalidDataException</code> that
+names the file.</p>
 <p>The seeder reads each file with
 <code>WorkflowDefinitionJsonOptions.Default</code> (camelCase,
 string-named enums with integer fallback). Node <code>config</code> keys

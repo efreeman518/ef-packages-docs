@@ -127,13 +127,20 @@ app.MapFlowEngineAdmin(prefix: "/api/flowengine");
 
     Task&lt;WorkflowCompatibilityReport&gt; AnalyzeCompatibilityAsync(string workflowId, string fromVersion, string toVersion, CancellationToken ct = default);
 
-    // Workflow registry
+    // Workflow registry. A non-null expectedRevision or expectedSource requires that revision.
+    Task&lt;WorkflowRegistryPageResult&gt; GetWorkflowRegistryPageAsync(DefinitionStatus? status, string? cursor, CancellationToken ct = default);
     Task&lt;WorkflowDefinition?&gt; GetWorkflowAsync(string workflowId, string? version = null, CancellationToken ct = default);
-    Task&lt;WorkflowDefinition&gt;  SaveWorkflowAsync(WorkflowDefinition definition, CancellationToken ct = default);
-    Task TransitionWorkflowStatusAsync(string workflowId, string version, DefinitionStatus newStatus, CancellationToken ct = default);
-    Task DeleteWorkflowAsync(string workflowId, string version, CancellationToken ct = default);
+    Task&lt;WorkflowDefinition?&gt; GetWorkflowByKeyAsync(string workflowId, string? version, CancellationToken ct = default);
+    Task&lt;WorkflowDefinition&gt;  SaveWorkflowAsync(WorkflowDefinition definition, CancellationToken ct = default,
+                                              WorkflowRevisionMatch? expectedRevision = null);
+    Task&lt;WorkflowDefinition&gt;  CreateWorkflowAsync(WorkflowDefinition definition, CancellationToken ct = default);
+    Task TransitionWorkflowStatusAsync(string workflowId, string version, DefinitionStatus newStatus, CancellationToken ct = default,
+                                       WorkflowRevisionMatch? expectedRevision = null);
+    Task DeleteWorkflowAsync(string workflowId, string version, CancellationToken ct = default,
+                             WorkflowRevisionMatch? expectedRevision = null);
     Task&lt;WorkflowDefinition&gt;  CopyWorkflowAsync(string sourceWorkflowId, string? sourceVersion, string newWorkflowId,
-                                              string newLabel, string newVersion = "1.0.0", CancellationToken ct = default);
+                                              string newLabel, string newVersion = "1.0.0", CancellationToken ct = default,
+                                              WorkflowRevisionMatch? expectedSource = null);
 
     // Instance start (background; returns immediately)
     Task&lt;ExecutionInstance&gt; StartWorkflowAsync(StartRequest request, CancellationToken ct = default);

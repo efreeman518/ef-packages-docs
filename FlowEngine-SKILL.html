@@ -1748,8 +1748,8 @@ edit, or create a new version</td>
 <td>No</td>
 <td>No</td>
 <td>Retired; no new instances may start. In-flight instances continue
-normally. Unarchive to <code>Active</code> if re-activation needed; a
-published version cannot be deleted.</td>
+normally. Return it to <code>Active</code> to re-activate, or to
+<code>Draft</code> to edit; a published version cannot be deleted.</td>
 </tr>
 </tbody>
 </table>
@@ -1985,12 +1985,13 @@ call runs unfiltered (fail-open). Register the filter and check its
 <code>PolicyName</code> matches</td>
 </tr>
 <tr>
-<td><code>compute</code> node or <code>when</code> edge predicate on an
-engine with <code>AllowComputeNodes = false</code> or
+<td><code>compute</code> node, <code>when</code> edge predicate,
+<code>correlationKeyExpression</code> or
+<code>workflowIdExpression</code> on an engine with
+<code>AllowComputeNodes = false</code> or
 <code>AllowWhenExpressions = false</code></td>
-<td><code>StartAsync</code> throws <code>ArgumentException</code> —
-check the engine's security policy before authoring Roslyn
-expressions</td>
+<td><code>StartAsync</code> throws <code>ArgumentException</code>; check
+the engine's security policy before authoring Roslyn expressions</td>
 </tr>
 <tr>
 <td><code>message</code> node <code>deliveryMode: RequestReply</code>

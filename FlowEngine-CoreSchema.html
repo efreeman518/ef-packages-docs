@@ -1209,8 +1209,9 @@ public interface IExecutionStateStore
     /// Implementations should override this with a native cursor or server-side streaming query
     /// (e.g. Cosmos SDK iterator, EF Core &lt;c&gt;AsAsyncEnumerable&lt;/c&gt;, Redis &lt;c&gt;KeysAsync&lt;/c&gt;).
     /// &lt;/summary&gt;
-    /// &lt;param name="filter"&gt;Filter and paging base parameters. &lt;c&gt;Skip&lt;/c&gt; and &lt;c&gt;Take&lt;/c&gt; are
-    /// used as the page-size hint; the stream continues until all matching records are exhausted.&lt;/param&gt;
+    /// &lt;param name="filter"&gt;Filter and paging base parameters. The stream starts after the first &lt;c&gt;Skip&lt;/c&gt;
+    /// matching records; &lt;c&gt;Take&lt;/c&gt; is only a page-size hint, and the stream continues until all matching
+    /// records are exhausted.&lt;/param&gt;
     /// &lt;param name="ct"&gt;Cancellation token.&lt;/param&gt;
     async IAsyncEnumerable&lt;ExecutionInstance&gt; StreamAsync(
         ExecutionQuery filter,
@@ -2435,7 +2436,7 @@ public interface IWorkflowRegistry
     /// Returns all definitions matching the optional &lt;paramref name="idFilter"/&gt; and
     /// &lt;paramref name="status"/&gt; filters.
     /// &lt;/summary&gt;
-    /// &lt;param name="idFilter"&gt;Optional ID prefix or exact ID to filter by.&lt;/param&gt;
+    /// &lt;param name="idFilter"&gt;Optional workflow ID; when set, only that ID matches (ordinal, exact).&lt;/param&gt;
     /// &lt;param name="status"&gt;Optional status filter (e.g. &lt;see cref="DefinitionStatus.Active"/&gt;).&lt;/param&gt;
     /// &lt;param name="ct"&gt;Cancellation token.&lt;/param&gt;
     Task&lt;IReadOnlyList&lt;WorkflowDefinition&gt;&gt; ListAsync(
@@ -2498,8 +2499,8 @@ public static class WorkflowDefinitionValidator
         WorkflowDefinition definition, IClientRegistry clients);
     public static void ValidateAndThrow(WorkflowDefinition definition, IClientRegistry clients);
 
-    // Start-time policy: compute nodes when AllowComputeNodes = false, edge 'when' expressions when
-    // AllowWhenExpressions = false.
+    // Start-time policy: compute nodes when AllowComputeNodes = false; edge 'when' expressions,
+    // correlationKeyExpression and workflowIdExpression when AllowWhenExpressions = false.
     public static IReadOnlyList&lt;string&gt; ValidateSecurityPolicy(
         WorkflowDefinition definition, FlowEngineOptions options);
 
@@ -2534,7 +2535,7 @@ public enum DefinitionStatus
     /// will continue to completion normally - archiving only gates the creation of new instances.
     /// An Archived definition is immutable and cannot be deleted; only a Draft can be.
     /// Use &lt;see cref="IWorkflowRegistry.TransitionStatusAsync"/&gt; to return it to
-    /// &lt;see cref="Active"/&gt; if re-activation is needed.
+    /// &lt;see cref="Active"/&gt;, or to &lt;see cref="Draft"/&gt; for editing.
     /// &lt;/summary&gt;
     Archived
 }

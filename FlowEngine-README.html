@@ -1551,7 +1551,8 @@ any workflow definition that contains a <code>compute</code> node</td>
 <td><code>true</code></td>
 <td><code>StartAsync</code> / <code>StartBackgroundAsync</code> rejects
 any workflow definition that has a <code>when</code> predicate on any
-edge</td>
+edge, or a <code>correlationKeyExpression</code> or
+<code>workflowIdExpression</code></td>
 </tr>
 </tbody>
 </table>
@@ -2111,9 +2112,12 @@ class="sourceCode csharp"><code class="sourceCode cs"><span id="cb44-1"><a href=
 integration HTTP calls</h4>
 <p><code>node.retryPolicy</code> replaces
 <code>defaultRetryPolicy</code> for that node. No policy means one
-attempt. <code>maxAttempts</code> includes the first attempt (default
-3); backoff defaults to exponential, starting at 1 second and capped at
-5 minutes.</p>
+attempt, except an integration GET, HEAD or OPTIONS node without
+<code>config.retryOnStatusCodes</code>: it makes up to 2 attempts, 200
+ms apart, on transport failures and 408/429/500/502/503/504.
+<code>maxAttempts</code> includes the first attempt (default 3); backoff
+defaults to exponential, starting at 1 second and capped at 5
+minutes.</p>
 <p>For integration HTTP responses, <code>retryOnHttpStatus</code>
 determines retry eligibility; the generic
 <code>retryOn: ["error"]</code> does not override permanent HTTP
