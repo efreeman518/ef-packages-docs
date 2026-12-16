@@ -26,16 +26,64 @@ persistence, distributed locking, and automatic crash recovery.</p>
 <hr />
 <h4 id="upgrading-workflow-registries">Upgrading workflow
 registries</h4>
-<p>Pause workflow admissions and definition writes, stop the workers
-using the registry, and apply the provider's schema changes before
-deploying the upgraded workers. Resume processing once every worker uses
-the same version. Keep the revision data with the registry and execution
+<p>Apply the provider's schema changes before deploying the upgraded
+workers. Keep the revision data with the registry and execution
 backups.</p>
-<p>Older workers cannot resume runs with revision IDs or read newer
-registry head keys. After the upgraded workers begin writing, use a
-forward fix. A rollback to the previous package requires restoring a
-consistent pre-upgrade registry and execution backup, which discards
-writes made after that backup.</p>
+<h5 id="mixed-version-window">Mixed-version window</h5>
+<p>Upgraded workers and workers built before immutable revisions can run
+side by side during a rolling upgrade, and an image-only rollback keeps
+reading definitions the upgraded workers wrote:</p>
+<ul>
+<li>A new current definition takes the key the earlier reader looks up
+(SQL <code>{id}@{version}</code>, the Azure Table partition and row key
+derived from the ID and version) unless another ID and version pair
+already holds it. An Azure Table head also avoids a partition that
+already holds another ID: IDs differing only in <code>/</code>,
+<code>\</code>, <code>#</code>, <code>?</code> or control characters
+share it, and earlier workers cannot tell them apart. Cosmos, Redis and
+file registries already use the earlier keys and paths, except Cosmos
+IDs containing <code>/</code> or <code>\</code>.</li>
+<li>Azure Table and Cosmos revisions keep their body in
+<code>Body</code> or <code>body</code>, so earlier readers neither list
+nor select them.</li>
+<li>A JSON file registry rewrites a <code>{id}.json</code> alias that
+holds the written version, so earlier workers do not offer its previous
+status.</li>
+<li>A checkpoint saved by an earlier worker drops the revision ID.
+Upgraded workers resume such a run with the version's current head when
+that head is Active or Archived. A run whose version is currently a
+Draft fails to resume.</li>
+</ul>
+<p>During the window:</p>
+<ul>
+<li>Send definition writes only to upgraded nodes: earlier workers
+replace a current definition without keeping its revision.</li>
+<li>Do not edit or activate a version that existed before the
+immutable-revisions release; publish a new version instead. A run that
+an earlier worker started from such a version resumes on the definition
+retained from before the change.</li>
+<li>Do not move an Active or Archived version back to Draft while
+earlier workers may hold runs on it; publish a new version instead.
+Their runs resume on whatever that version's head holds when it is next
+Active or Archived.</li>
+<li>With Azure Table, avoid creating at the same time two IDs that
+differ only in <code>/</code>, <code>\</code>, <code>#</code>,
+<code>?</code> or control characters: concurrent creates of such IDs can
+both take their shared predecessor partition.</li>
+<li>Revisions written by a release with immutable revisions but without
+these compatibility writes still carry <code>Data</code>, so earlier
+readers can see them. An earlier Azure Table worker resolving the latest
+version can select an Active revision of a version archived since, and
+an earlier Cosmos worker lists revision documents (status -1) as
+duplicates.</li>
+<li>Definitions first written by that release stay unreadable to earlier
+workers; a rollback past them still needs a consistent registry and
+execution backup.</li>
+</ul>
+<p>Once no worker image from before immutable revisions is running and
+the rollback window has closed, remove the compatibility writes and the
+head fallback for runs without a revision ID. Data already written stays
+readable to upgraded workers.</p>
 <p>Use a persistent definition registry with durable execution state.
 With the in-memory registry, reseed the exact definition content each
 execution uses after a restart. A run without a recorded revision uses
