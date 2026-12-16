@@ -326,7 +326,7 @@ flowEngineBuilder.AddAdHocSqlQueryClient(
     entityTableMap:   new Dictionary&lt;string, string&gt; { ["Invoice"] = "dbo.Invoices" });
 
 // Or added at runtime via the Dashboard Client Registry page (/clients).
-// Persisted to clientconfigs.json and reloaded on restart.
+// The sample Dashboard stores each client in a separate encrypted file and reloads it on restart.
 </code></pre>
 
 <p>Supported filter operations: <code>eq</code>, <code>neq</code>, <code>gt</code>, <code>lt</code>, <code>gte</code>, <code>lte</code>, <code>contains</code> (LIKE), <code>startswith</code> (LIKE), <code>endswith</code> (LIKE), <code>in</code>, <code>nin</code> (NOT IN), <code>isnull</code>, <code>isnotnull</code>. Case sensitivity is respected via <code>LOWER()</code> wrapping when <code>CaseSensitive: false</code>.</p>

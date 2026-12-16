@@ -133,13 +133,13 @@ flowEngineBuilder
   <li>Aspire starts a SQL Server container and a Redis container with persistent data volumes.</li>
   <li>Connection strings are injected into Dashboard.UI as environment variables (<code>ConnectionStrings__FlowEngineDb</code>, <code>ConnectionStrings__TaskFlowDb</code>, <code>ConnectionStrings__Redis</code>).</li>
   <li>Dashboard.UI detects the SQL connection string and runs EF Core migrations automatically on startup (<code>MigrationStartupTask</code>).</li>
-  <li><code>SampleWorkflowSeeder</code> runs on every start: it registers the <code>default-http</code> client, then saves each sample workflow, skipping any whose id and version already exist as <code>Active</code>. A failed seed step is logged as a warning and skipped.</li>
+  <li><code>SampleWorkflowSeeder</code> runs on every start. It registers <code>flowengine-sample-http</code> in memory when its origin is listed in <code>FlowEngine:Dashboard:AllowedHttpOrigins</code> and the client reference is available. Use <strong>Import JSON</strong> to add a sample workflow to the AppHost registry.</li>
   <li>A <code>taskflow-query</code> EF Core client is registered against the <code>TaskFlow</code> demo database, which is migrated and seeded with representative data.</li>
   <li>The Dashboard.UI is available at its Aspire-assigned port.</li>
 </ol>
 
 <div class="callout callout-teal">
-  Containers use <code>WithLifetime(ContainerLifetime.Persistent)</code> and named data volumes, so data survives across <code>dotnet run</code> restarts. Migrations and seeders run on every start and are idempotent.
+  Containers use <code>WithLifetime(ContainerLifetime.Persistent)</code> and named data volumes, so data survives across <code>dotnet run</code> restarts. Database migrations run on every start and are idempotent.
 </div>
 
 <hr>
@@ -180,12 +180,12 @@ else if (!string.IsNullOrEmpty(redisCs))
 
 <h2 id="sample-clients">Sample Clients &amp; Seed Data</h2>
 
-<p>When the AppHost starts, Dashboard.UI auto-registers the following sample clients that workflow designers can reference immediately:</p>
+<p>Dashboard.UI registers these sample clients at startup when their configuration requirements are met.</p>
 
 <div class="table-wrap"><table>
   <tr><th>clientRef</th><th>Type</th><th>Points to</th><th>Source</th></tr>
   <tr><td><code>taskflow-query</code></td><td><code>EfQueryClient&lt;TaskFlowDemoDbContext&gt;</code></td><td>TaskFlow demo SQL database (Aspire container); registered only when <code>TaskFlowDb</code> is configured</td><td>Startup (code)</td></tr>
-  <tr><td><code>default-http</code></td><td><code>DirectHttpFlowClient</code></td><td><code>https://jsonplaceholder.typicode.com</code> (the <code>BaseUrl</code> in its saved config entry)</td><td><code>SampleWorkflowSeeder</code>; config entry saved to <code>clientconfigs.json</code> if absent</td></tr>
+  <tr><td><code>flowengine-sample-http</code></td><td><code>DirectHttpFlowClient</code></td><td><code>https://jsonplaceholder.typicode.com</code></td><td>In-memory registration by <code>SampleWorkflowSeeder</code> when the origin is allowed and the reference is available</td></tr>
 </table></div>
 
 <h3>TaskFlow demo entities</h3>
@@ -204,18 +204,18 @@ else if (!string.IsNullOrEmpty(redisCs))
 </table></div>
 <p>Rows are EF Core <code>HasData</code> seed data in <code>TaskFlowDemoDbContext</code>, applied by <code>TaskFlowDemoMigrationStartupTask</code>.</p>
 
-<h3>Seeded sample workflows</h3>
-<p>Seven workflow definitions (version <code>1.0</code>, saved <code>Active</code>) are seeded by <code>SampleWorkflowSeeder</code>. The query samples need the <code>taskflow-query</code> client, so without <code>TaskFlowDb</code> (Redis-only or in-memory mode) their seed steps fail and are skipped.</p>
+<h3>Sample workflows</h3>
+<p><code>SampleWorkflowSeeder</code> creates missing sample definitions only in Development with the in-memory workflow registry. The AppHost supplies SQL and Redis connections and its registry is left unseeded. Use <strong>Import JSON</strong> with the definition from the seeder to add a workflow from this table. The query samples require the <code>taskflow-query</code> client, which requires <code>TaskFlowDb</code>.</p>
 
 <div class="table-wrap"><table>
   <tr><th>Workflow ID</th><th>Pattern</th><th>Demonstrates</th></tr>
-  <tr><td><code>sample-fetch-output</code></td><td>fetch -&gt; output</td><td><code>default-http</code> fetch of a todo item</td></tr>
+  <tr><td><code>sample-fetch-output</code></td><td>fetch -&gt; output</td><td><code>flowengine-sample-http</code> fetch of a todo item</td></tr>
   <tr><td><code>sample-query-output</code></td><td>query -&gt; output</td><td><code>taskflow-query</code> filter query (premium customers)</td></tr>
   <tr><td><code>sample-human-approval</code></td><td>human -&gt; output</td><td>Human task inbox, approval response</td></tr>
   <tr><td><code>sample-fleet-critical-routing</code></td><td>query -&gt; human or output</td><td>Query outcome routing (found / none) into an approval</td></tr>
   <tr><td><code>sample-batch-qa-investigation</code></td><td>query -&gt; output</td><td>Manufacturing: batches under 95%</td></tr>
   <tr><td><code>sample-patient-eligibility</code></td><td>query -&gt; output (found / none)</td><td>Healthcare: active preferred-tier insurance plans</td></tr>
-  <tr><td><code>sample-fetch-enrich</code></td><td>fetch -&gt; fetch -&gt; output</td><td>Chained <code>default-http</code> fetches (post, then author)</td></tr>
+  <tr><td><code>sample-fetch-enrich</code></td><td>fetch -&gt; fetch -&gt; output</td><td>Chained <code>flowengine-sample-http</code> fetches (post, then author)</td></tr>
 </table></div>
 
 <hr>
@@ -226,15 +226,15 @@ else if (!string.IsNullOrEmpty(redisCs))
 
 <div class="table-wrap"><table>
   <tr><th>Type</th><th>Fields</th><th>Implementation</th><th>Persisted?</th></tr>
-  <tr><td>HTTP</td><td>Base URL, optional API key header</td><td><code>DirectHttpFlowClient</code></td><td>Yes — <code>clientconfigs.json</code></td></tr>
-  <tr><td>Service Bus</td><td>Connection string, queue/topic name</td><td><code>ServiceBusMessageClient</code></td><td>Yes — <code>clientconfigs.json</code></td></tr>
-  <tr><td>SQL Query</td><td>Connection string, entity→table map</td><td><code>AdHocSqlQueryClient</code></td><td>Yes — <code>clientconfigs.json</code></td></tr>
+  <tr><td>HTTP</td><td>Base URL, optional API key header</td><td><code>DirectHttpFlowClient</code></td><td>Yes, one encrypted file per client</td></tr>
+  <tr><td>Service Bus</td><td>Connection string, queue/topic name</td><td><code>ServiceBusMessageClient</code></td><td>Yes, one encrypted file per client</td></tr>
+  <tr><td>SQL Query</td><td>Connection string, entity→table map</td><td><code>AdHocSqlQueryClient</code></td><td>Yes, one encrypted file per client</td></tr>
 </table></div>
 
-<p>Persisted configs are stored in <code>{FlowEngine:DataDirectory}/clientconfigs.json</code> (default: <code>AppData/clientconfigs.json</code> relative to the app root) and reloaded on every startup by <code>ClientRegistryStartupTask</code>.</p>
+<p>The single-host sample stores one encrypted file per client under <code>{FlowEngine:DataDirectory}/client-configs/</code> (default <code>AppData/client-configs/</code> relative to the app root). <code>ClientRegistryStartupTask</code> reloads these records on startup.</p>
 
 <div class="callout callout-amber">
-  <strong>Dev convenience, not a production pattern.</strong> UI-registered clients store connection strings in plaintext on disk. They are intended for local development and prototyping. In production, register all clients in code using startup DI and source connection strings from Azure Key Vault, environment variables, or managed identity.
+  <strong>Local development and prototyping.</strong> The sample encrypts saved connection strings with a key ring held by the host. In production, register clients through startup DI and use managed secrets such as Azure Key Vault or use managed identity.
 </div>
 
 <p><code>AdHocSqlQueryClient</code> translates <code>FilterSet</code> predicates to parameterized SQL at runtime. It supports the common filter operations (eq, neq, gt, lt, gte, lte, contains→LIKE, startswith→LIKE, in→IN) and works against any SQL Server table. For more complex queries — joins, projections, stored procedures — register a typed <code>EfQueryClient&lt;TContext&gt;</code> in code instead.</p>
@@ -292,8 +292,9 @@ builder.Services.AddHttpClient("MyApi", c =&gt;
 });
 </code></pre>
 
-<h3>Step 3 — Remove UI-registered dev clients</h3>
-<p>Delete or ignore <code>clientconfigs.json</code>. In production, all clients should come from code. If you need runtime client configuration (e.g., tenant-specific endpoints), implement a custom <code>IClientConfigStore</code> backed by a database or Key Vault and wire it accordingly — but this is an application-level concern, not a FlowEngine responsibility.</p>
+<h3>Step 3 - Remove UI-registered dev clients</h3>
+<p>With the sample host stopped, delete <code>{FlowEngine:DataDirectory}/client-configs/</code>, which defaults to <code>AppData/client-configs/</code> relative to the app root.</p>
+<p>Production deployments can register clients in code. Deployments running several Dashboard instances supply their own <code>IClientConfigStore</code> backed by a shared store for runtime client configuration.</p>
 
 <hr>
 
@@ -340,7 +341,7 @@ public static class ClientRefs
 <h3>Deployment topology summary</h3>
 <div class="table-wrap"><table>
   <tr><th>Environment</th><th>State store</th><th>Client registration</th><th>Workflow source</th></tr>
-  <tr><td>Local / Aspire harness</td><td>SQL Server or Redis (Docker containers)</td><td>Startup code + optional UI form</td><td>Seeded + designer</td></tr>
+  <tr><td>Local / Aspire harness</td><td>SQL Server or Redis (Docker containers)</td><td>Startup code + optional UI form</td><td>Import JSON or use the designer</td></tr>
   <tr><td>Staging / CI</td><td>SQL Server or Redis</td><td>Startup code only</td><td>Registry</td></tr>
   <tr><td>Production (Dashboard)</td><td>SQL Server / Redis / Cosmos</td><td>Startup code only</td><td>Registry</td></tr>
   <tr><td>Production (Worker)</td><td>SQL Server / Redis / Cosmos</td><td>Startup code only</td><td>Registry</td></tr>
