@@ -996,9 +996,11 @@ Workflow definition GETs and compatibility use
 claim. In Entra, grant delegated scopes or app-only roles and configure
 the host to normalize validated permissions to individual
 <code>scope</code> claims or evaluate them in custom named policies. If
-you replace <code>AddFlowEngineAdminPolicies</code>, register
-<code>FlowEngineTenantContext</code> as scoped and register all three
-named policies (<code>FlowEngine.Admin</code>,
+you replace <code>AddFlowEngineAdminPolicies</code>, call
+<code>AddFlowEngineAdminApi</code>, which registers the services that
+route mapping requires, including the scoped
+<code>FlowEngineTenantContext</code>, and register all three named
+policies (<code>FlowEngine.Admin</code>,
 <code>FlowEngine.HumanTask</code>, and
 <code>FlowEngine.Platform</code>).</p>
 <p><strong>Outcomes:</strong> <code>Match</code> when quorum is reached.

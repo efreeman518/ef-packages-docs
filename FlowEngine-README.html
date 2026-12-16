@@ -3271,9 +3271,11 @@ caller's.</p>
 without a tenant sees tenantless records by default.
 <code>FlowEngineTenantPolicyOptions.GlobalOperatorPolicy</code> names
 the policy that grants such a caller access to all tenants. It defaults
-to <code>FlowEngine.Admin</code>. The filter evaluates that policy using
-its configured authentication schemes, and each route still requires its
-own policy.</p>
+to <code>FlowEngine.Admin</code>. The policy is evaluated against the
+route's identity. A policy that names a scheme must name the route's
+scheme; one without a scheme uses the host's default authenticate
+scheme, or the route's scheme when the host has no default. Each route
+still requires its own policy.</p>
 <p>Human tasks carry the owning execution's <code>TenantId</code>. Both
 human-task list routes filter on the stored task <code>TenantId</code>.
 Instance history for another tenant returns an empty page with HTTP 200.
@@ -3286,9 +3288,11 @@ covers workflow PUT, publish, unpublish, DELETE and copy, plus both
 circuit-breaker routes. In Entra, grant delegated scopes or app-only
 roles and configure the host to map validated permissions to individual
 <code>scope</code> claims. If you replace
-<code>AddFlowEngineAdminPolicies</code>, register
-<code>FlowEngineTenantContext</code> as scoped and register all three
-named policies (<code>FlowEngine.Admin</code>,
+<code>AddFlowEngineAdminPolicies</code>, call
+<code>AddFlowEngineAdminApi</code>, which registers the services that
+route mapping requires, including the scoped
+<code>FlowEngineTenantContext</code>, and register all three named
+policies (<code>FlowEngine.Admin</code>,
 <code>FlowEngine.HumanTask</code>, and
 <code>FlowEngine.Platform</code>). <a
 href="https://learn.microsoft.com/en-us/entra/identity-platform/quickstart-configure-app-expose-web-apis">Entra

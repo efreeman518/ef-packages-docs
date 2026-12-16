@@ -624,9 +624,11 @@ circuit breakers. In Entra, expose and consent to delegated scopes, or
 assign and grant admin consent to app roles for app-only callers.
 Configure the host to normalize validated <code>scp</code> values or
 approved app roles to separate <code>scope</code> claims. If you replace
-<code>AddFlowEngineAdminPolicies</code>, register
-<code>FlowEngineTenantContext</code> as scoped and register all three
-named policies (<code>FlowEngine.Admin</code>,
+<code>AddFlowEngineAdminPolicies</code>, call
+<code>AddFlowEngineAdminApi</code>, which registers the services that
+route mapping requires, including the scoped
+<code>FlowEngineTenantContext</code>, and register all three named
+policies (<code>FlowEngine.Admin</code>,
 <code>FlowEngine.HumanTask</code>, and
 <code>FlowEngine.Platform</code>). <a
 href="https://learn.microsoft.com/en-us/entra/identity-platform/scenario-protected-web-api-expose-scopes">Entra
