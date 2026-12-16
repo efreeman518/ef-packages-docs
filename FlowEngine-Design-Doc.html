@@ -343,7 +343,7 @@ builder.Services.AddFlowEngine().UseJsonFileWorkflowRegistry("./workflow-definit
 // Engine resolves definitions automatically; no manual SaveAsync needed at startup
 var instance = await engine.StartAsync(new StartRequest { WorkflowId = "expense-approval", Entity = entityValue });</code></pre>
 
-<p>Each definition is stored as <code>{id}.json</code> (latest) and <code>{id}@{version}.json</code> (versioned).
+<p>Each definition is stored as <code>{id}@{version}.json</code>, with filename escaping applied to each component.
 Files are human-readable, indented JSON that can be committed to source control and diffed like code.</p>
 
 <p><strong>Loading a definition from a file to inspect or migrate it:</strong></p>

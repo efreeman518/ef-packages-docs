@@ -2413,7 +2413,7 @@ public interface IWorkflowRegistry
         CancellationToken ct = default);
 
     /// &lt;summary&gt;
-    /// Persists a new or Draft workflow definition. The registry key is &lt;c&gt;"{Id}@{Version}"&lt;/c&gt;.
+    /// Persists a new or Draft workflow definition. The workflow ID and exact version identify its head.
     /// Throws &lt;see cref="Exceptions.WorkflowDefinitionMutationException"/&gt; if the key already exists
     /// with &lt;see cref="DefinitionStatus.Active"/&gt; or &lt;see cref="DefinitionStatus.Archived"/&gt; status -
     /// use &lt;see cref="TransitionStatusAsync"/&gt; to move it back to &lt;see cref="DefinitionStatus.Draft"/&gt;
@@ -2856,13 +2856,15 @@ use a persistent registry so workflow definitions survive restarts.</p>
 <h3>Storage</h3>
 <p>Definitions live in the consumer's <code>DbContext</code>, which implements <code>IFlowEngineStateDbContext</code> and calls
 <code>modelBuilder.ApplyFlowEngineState()</code> (both in <code>EF.FlowEngine.StateStore.Sql</code>). The table is
-<code>Workflows</code>. Each visible head has a <code>CompositeKey</code>, workflow ID, publication status,
-definition JSON and an optimistic concurrency token. The registry reads older literal keys and writes
-encoded keys for new definitions. <code>FlowEngineWorkflowRevisions</code> stores retained definition JSON by revision key.</p>
+<code>Workflows</code>. Each head has a 64-character SHA-256 <code>CompositeKey</code> of its length-prefixed
+workflow ID and version, separate <code>WorkflowId</code> and <code>Version</code> columns, publication status,
+definition JSON and an optimistic concurrency token. <code>FlowEngineWorkflowRevisions</code> stores retained definition JSON by revision key.</p>
 <h3>Behaviour</h3>
 <ul>
 <li><code>SqlWorkflowRegistry&lt;TContext&gt;</code> takes an <code>IDbContextFactory&lt;TContext&gt;</code>.</li>
-<li><code>GetAsync</code>: an exact version matches <code>CompositeKey</code> in any status; <code>null</code> or a <code>"2.*"</code> prefix loads the Active rows for the id and picks the highest <code>Version</code> string in application code (there is no version sort column).
+<li><code>GetAsync</code> reads an exact version by its hashed <code>CompositeKey</code> in any status.
+For <code>null</code> or a <code>"2.*"</code> prefix, it seeks the <code>(WorkflowId, Status, Version)</code> index
+for Active candidates, projects their keys, IDs and versions, and reads only the selected definition body.
 Versions are ordered by <code>WorkflowVersionComparer</code> (numeric segments, a numeric segment below a text one, prerelease below release), so <code>"1.10.0"</code> is newer than <code>"1.9.0"</code>.</li>
 <li><code>SaveAsync</code> creates an immutable revision and updates the visible head in one transaction. An existing head must be Draft, and a supplied revision precondition must match.</li>
 <li><code>TransitionStatusAsync</code> conditionally updates publication status on the head. <code>DeleteAsync</code> conditionally removes a Draft head and keeps its revisions.</li>
