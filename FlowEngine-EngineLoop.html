@@ -353,8 +353,9 @@ listings match <code>EF.FlowEngine/PublicAPI.Shipped.txt</code>.</p>
 <p>Source: <code>ExecutionSweepService.cs</code>.</p>
 <ul>
 <li><strong>Startup</strong> - waits a random 0 to 5 seconds, then runs <code>SweepAsync</code> every <code>SweepInterval</code>; an iteration failure is logged.</li>
-<li><strong>Resumable instances</strong> (<code>FindResumableCandidatesAsync</code>) - <code>IDistributedLockProvider.FindResumableInstanceIdsAsync(cutoff, requested, SweepPartitionCount, SweepPartitionIndex)</code>. The provider API has no cursor, so the service reads a growing prefix and takes the next <code>SweepBatchSize</code> ids after an offset kept across passes, wrapping to the start after the end.</li>
-<li><strong>Queued child signals</strong> (<code>FindParentsWithQueuedSignalsAsync</code>) - a separate pass whose failure never affects the first: one page (<code>max(SweepBatchSize * 5, 50)</code>) of <code>FindInstancesWithChildSignalsAsync</code> after a cursor kept across passes, skipping ids already resumed this pass, ids outside this partition, and instances that are Running or Queued; at most <code>SweepBatchSize</code> ids.</li>
+<li><strong>Due instances</strong> - one <code>FindDueInstancesAsync</code> page per pass. The cycle keeps a fixed cutoff and advances the cursor to the last key it examined. After fully examining a short page, the next pass starts a new cycle with a new cutoff.</li>
+<li><strong>Queued child signals</strong> - a separate cursor-paged pass skips ids already selected, ids outside this partition, and parents that are Running or Queued. A failed batch status read logs once and leaves the cursor unchanged, so the next pass retries the same page.</li>
+<li>Both passes read up to <code>max(SweepBatchSize * max(5, SweepPartitionCount), 50)</code> keys and select at most <code>SweepBatchSize</code> instances in the configured partition.</li>
 <li><strong>Resumption</strong> - each id is resumed with <code>FlowEngine.ResumeFromSweepAsync</code> on the thread pool, bounded by a semaphore of <code>MaxConcurrentExecutions</code> (or <code>SweepBatchSize</code> when unlimited).</li>
 </ul>
 <p><strong><code>ResumeFromSweepAsync</code></strong> (source: <code>FlowEngine.cs</code>):</p>
@@ -575,9 +576,9 @@ await engine.ResumeByInstanceIdAsync(task.InstanceId, signal, ct);
 <h2>16. File State Store</h2>
 <p>Source: <code>EF.FlowEngine.StateStore.File/FileExecutionStateStore.cs</code>. Development and single-process testing only.</p>
 <ul>
-<li><strong>Layout</strong> - under the root directory: <code>instances/{instanceId}.json</code> per instance, and <code>signals/{parentInstanceId}/{guid}.json</code> per queued child signal. JSON uses <code>JsonSerializerDefaults.Web</code>.</li>
+<li><strong>Layout</strong> - execution files live under <code>instances/</code> and have a fixed ASCII due-key header followed by a JSON snapshot. Parent folders under <code>signals/</code> hold queued child-signal JSON files. Execution filenames and parent folder names derive from the SHA-256 digest of their IDs. JSON uses <code>JsonSerializerDefaults.Web</code>.</li>
 <li><strong>Version rule</strong> (<code>SaveAsync</code>) - under one lock per store instance: when the file exists, its stored <code>Version</code> must equal <code>instance.Version</code>, else <code>ConcurrencyException</code>; the store then increments <code>instance.Version</code> and writes. Another process on the same directory is not excluded.</li>
-<li>Queries, signal lookups and timeout scans are linear scans of the files.</li>
+<li>Queries and signal lookups scan the files. A due-instance sweep reads only the fixed headers and retains at most a page of matching keys.</li>
 <li><code>DeleteAsync</code> and <code>ArchiveAsync</code> also remove the instance's signal folder.</li>
 </ul>
 <p>Register for dev/test (the in-memory lock provider is the core default; <code>UseInMemoryLockProvider</code> from <code>EF.FlowEngine.Locks.InMemory</code> registers it explicitly):</p>

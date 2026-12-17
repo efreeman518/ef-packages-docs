@@ -1238,12 +1238,17 @@ class="sourceCode csharp"><code class="sourceCode cs"><span id="cb13-1"><a href=
 <span id="cb13-18"><a href="#cb13-18" aria-hidden="true" tabindex="-1"></a></span>
 <span id="cb13-19"><a href="#cb13-19" aria-hidden="true" tabindex="-1"></a><span class="co">// Azure Table</span></span>
 <span id="cb13-20"><a href="#cb13-20" aria-hidden="true" tabindex="-1"></a>builder<span class="op">.</span><span class="fu">UseLockProviderAzureTable</span><span class="op">();</span></span></code></pre></div>
-<p><code>FindResumableInstanceIdsAsync(...)</code> has the same sweep
-contract for every lock provider: it returns crashed
-<code>Running</code> instances with missing or expired claims,
-<code>Suspended</code> waits whose timeout has elapsed, and
-<code>Suspended</code> waits whose accumulated signal count has reached
-<code>MinSignalCount</code>.</p>
+<p>The execution state store exposes
+<code>FindDueInstancesAsync(cutoff, after, take)</code>. It returns a
+bounded, ordered page of keys for running instances with missing or
+expired claims and suspended waits whose timeout or signal threshold has
+been reached. The sweep holds its cutoff fixed while traversing pages
+and selects instances for its partition.</p>
+<p><code>CheckAvailabilityAsync</code> checks the lock provider with a
+read. Azure Blob and Cosmos DB require read permission on the lock
+container for this probe. Azure Blob caps leases at 60 seconds. Crash
+recovery follows the claim expiry stored on the instance, which may be
+later than the blob lease expiry.</p>
 <h4 id="workflow-registries">Workflow Registries</h4>
 <div class="sourceCode" id="cb14"><pre
 class="sourceCode csharp"><code class="sourceCode cs"><span id="cb14-1"><a href="#cb14-1" aria-hidden="true" tabindex="-1"></a><span class="co">// JSON files in a directory (dev/test)</span></span>
@@ -1392,7 +1397,12 @@ instances</td>
 <tr>
 <td><code>SweepBatchSize</code></td>
 <td>50</td>
-<td>How many instances the sweep service processes per tick</td>
+<td>Each sweep pass selects up to this many due instances plus up to
+this many parents with queued child signals for this partition. Also
+sets the terminal-task cleanup page size and startup intake rehydration
+batch size, and limits concurrent sweep resumptions when
+<code>MaxConcurrentExecutions</code> is unlimited. Must be at least
+1.</td>
 </tr>
 <tr>
 <td><code>ScriptCacheSize</code></td>
@@ -1580,12 +1590,12 @@ compose to the worst reported status:</p>
 <tbody>
 <tr>
 <td>State store</td>
-<td><code>LoadAsync("__healthcheck__")</code></td>
+<td>Reserved-id point read</td>
 <td><code>Unhealthy</code></td>
 </tr>
 <tr>
 <td>Lock provider</td>
-<td><code>FindResumableInstanceIdsAsync(...)</code></td>
+<td><code>CheckAvailabilityAsync()</code></td>
 <td><code>Unhealthy</code></td>
 </tr>
 <tr>

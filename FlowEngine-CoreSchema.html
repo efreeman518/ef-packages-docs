@@ -696,7 +696,7 @@ public sealed class HumanTask
     /// &lt;summary&gt;UTC timestamp when the task was created.&lt;/summary&gt;
     public DateTimeOffset CreatedAt { get; init; }
 
-    /// &lt;summary&gt;Optional due date; tasks past this date are returned by &lt;see cref="IHumanTaskStore.FindOverdueAsync"/&gt;.&lt;/summary&gt;
+    /// &lt;summary&gt;Optional due date used by &lt;see cref="IHumanTaskStore.FindOverdueAsync"/&gt;.&lt;/summary&gt;
     public DateTimeOffset? DueAt { get; init; }
 
     /// &lt;summary&gt;UTC timestamp when the task reached a terminal status, or &lt;c&gt;null&lt;/c&gt; if still open.&lt;/summary&gt;
@@ -958,7 +958,7 @@ public enum BackoffType { Fixed, Linear, Exponential, ExponentialWithJitter }
 /// clears the claim fields, saves the record, then calls &lt;see cref="ReleaseAsync"/&gt;. Resuming a suspended instance
 /// acquires a new lease.&lt;/description&gt;&lt;/item&gt;
 /// &lt;item&gt;&lt;description&gt;Host shutdown: the instance stays Running and the lease is not released; once it expires
-/// the sweep (&lt;see cref="FindResumableInstanceIdsAsync"/&gt;) resumes the instance on any node.&lt;/description&gt;&lt;/item&gt;
+/// a sweep can resume the instance on any node.&lt;/description&gt;&lt;/item&gt;
 /// &lt;item&gt;&lt;description&gt;Cancel: &lt;c&gt;CancelAsync&lt;/c&gt; tries to take the lease and proceeds without it when the instance is
 /// executing; it releases only a lease it acquired.&lt;/description&gt;&lt;/item&gt;
 /// &lt;/list&gt;
@@ -1023,29 +1023,10 @@ public interface IDistributedLockProvider
         string claimantId,
         CancellationToken ct = default);
 
-    /// &lt;summary&gt;
-    /// Returns instance IDs that are candidates for resumption by the sweep service:
-    /// unclaimed Running instances (server crash) and Suspended instances with expired
-    /// waits or accumulated signals.
-    /// &lt;/summary&gt;
-    /// &lt;param name="now"&gt;The current timestamp used to evaluate claim expiry and wait timeouts.&lt;/param&gt;
-    /// &lt;param name="batchSize"&gt;Maximum number of IDs to return per sweep pass.&lt;/param&gt;
-    /// &lt;param name="partitionCount"&gt;
-    /// Total number of sweep partitions. When greater than 1, only instances whose
-    /// ID hashes to &lt;paramref name="partitionIndex"/&gt; are returned, so multiple replicas
-    /// can sweep disjoint subsets without contention. Default: &lt;c&gt;1&lt;/c&gt; (no partitioning).
-    /// &lt;/param&gt;
-    /// &lt;param name="partitionIndex"&gt;
-    /// Zero-based index of the caller's partition. Ignored when &lt;paramref name="partitionCount"/&gt; is 1.
-    /// Default: &lt;c&gt;0&lt;/c&gt;.
-    /// &lt;/param&gt;
+    /// &lt;summary&gt;Checks whether the lock store answers a bounded read without modifying a lock.&lt;/summary&gt;
     /// &lt;param name="ct"&gt;Cancellation token.&lt;/param&gt;
-    Task&lt;IReadOnlyList&lt;string&gt;&gt; FindResumableInstanceIdsAsync(
-        DateTimeOffset now,
-        int batchSize,
-        int partitionCount = 1,
-        int partitionIndex = 0,
-        CancellationToken ct = default);
+    /// &lt;returns&gt;A task that completes when the provider is available and throws if the read fails.&lt;/returns&gt;
+    Task CheckAvailabilityAsync(CancellationToken ct = default);
 }
 </code></pre>
 <h3>Implementation notes per backend</h3>
@@ -1086,7 +1067,7 @@ public interface IDistributedLockProvider
 <tr>
 <td><strong>InMemory</strong></td>
 <td><code>ConcurrentDictionary.TryAdd</code> + <code>DateTimeOffset</code> expiry check</td>
-<td>Single process only. <code>FindResumableInstanceIdsAsync</code> scans the state store's instances (lazily resolved <code>IExecutionStateStore</code>).</td>
+<td>Single process only. The availability check completes immediately.</td>
 </tr>
 </tbody>
 </table></div>
@@ -1311,32 +1292,14 @@ public interface IExecutionStateStore
         return result;
     }
 
-    /// &lt;summary&gt;
-    /// Returns all instances whose &lt;see cref="WaitDescriptor.TimeoutAt"/&gt; is at or before
-    /// &lt;paramref name="cutoff"/&gt;. The sweep service uses &lt;see cref="FindResumeCandidatesAsync"/&gt; instead.
-    /// &lt;/summary&gt;
-    /// &lt;param name="cutoff"&gt;The timestamp cutoff; instances with &lt;c&gt;TimeoutAt &amp;lt;= cutoff&lt;/c&gt; are returned.&lt;/param&gt;
+    /// &lt;summary&gt;Reads one page of due instance keys across all tenants, without loading execution bodies.&lt;/summary&gt;
+    /// &lt;param name="cutoff"&gt;Inclusive upper bound on the resume time. Instances that never become due are excluded.&lt;/param&gt;
+    /// &lt;param name="after"&gt;Exclusive cursor in ascending resume time and ordinal instance id order.&lt;/param&gt;
+    /// &lt;param name="take"&gt;Maximum number of keys to return. A nonpositive value returns an empty page.&lt;/param&gt;
     /// &lt;param name="ct"&gt;Cancellation token.&lt;/param&gt;
-    Task&lt;IReadOnlyList&lt;ExecutionInstance&gt;&gt; FindTimedOutInstancesAsync(
-        DateTimeOffset cutoff,
-        CancellationToken ct = default);
-
-    /// &lt;summary&gt;
-    /// Returns a page of instances in &lt;paramref name="status"/&gt;, across all tenants, that holds every one the sweep can
-    /// resume at &lt;paramref name="now"/&gt;. The caller checks each one, so a store may also return others. The default
-    /// implementation returns every instance in the status; a store with an index on the resume time overrides it.
-    /// &lt;/summary&gt;
-    /// &lt;param name="status"&gt;&lt;see cref="ExecStatus.Running"/&gt; or &lt;see cref="ExecStatus.Suspended"/&gt;.&lt;/param&gt;
-    /// &lt;param name="now"&gt;The time of the sweep.&lt;/param&gt;
-    /// &lt;param name="skip"&gt;Candidates to skip.&lt;/param&gt;
-    /// &lt;param name="take"&gt;Number of candidates to return. A store filters before it pages, so only the last page holds fewer.&lt;/param&gt;
-    /// &lt;param name="ct"&gt;Cancellation token.&lt;/param&gt;
-    async Task&lt;IReadOnlyList&lt;ExecutionInstance&gt;&gt; FindResumeCandidatesAsync(
-        ExecStatus status, DateTimeOffset now, int skip, int take, CancellationToken ct = default)
-        =&gt; (await QueryAsync(new ExecutionQuery(TenantScope.All)
-        {
-            Status = status, Skip = skip, Take = take, IncludeHistory = false
-        }, ct)).Items;
+    /// &lt;returns&gt;Keys in ascending resume time and ordinal instance id order.&lt;/returns&gt;
+    Task&lt;IReadOnlyList&lt;DueInstanceKey&gt;&gt; FindDueInstancesAsync(
+        DateTimeOffset cutoff, DueInstanceKey? after, int take, CancellationToken ct = default);
 
     /// &lt;summary&gt;
     /// Returns up to &lt;paramref name="batchSize"/&gt; instance IDs that are in
@@ -1578,14 +1541,16 @@ public interface IHumanTaskStore
         CancellationToken ct = default);
 
     /// &lt;summary&gt;
-    /// Returns tasks whose &lt;see cref="HumanTask.DueAt"/&gt; is at or before &lt;paramref name="cutoff"/&gt;.
-    /// For an application's own sweep over missed due dates.
+    /// Pages pending tasks due at or before &lt;paramref name="cutoff"/&gt;, in due time and ordinal task ID order.
+    /// Keep the cutoff fixed while following the continuation for an application sweep.
     /// &lt;/summary&gt;
-    /// &lt;param name="cutoff"&gt;The timestamp; tasks due at or before this time are returned.&lt;/param&gt;
+    /// &lt;param name="cutoff"&gt;The inclusive due time cutoff.&lt;/param&gt;
+    /// &lt;param name="page"&gt;The size, tenant scope and exclusive cursor. The cursor timestamp is the task's due time.&lt;/param&gt;
     /// &lt;param name="ct"&gt;Cancellation token.&lt;/param&gt;
-    Task&lt;IReadOnlyList&lt;HumanTask&gt;&gt; FindOverdueAsync(
+    /// &lt;returns&gt;A bounded page of overdue tasks and a continuation when more candidates exist.&lt;/returns&gt;
+    Task&lt;HumanTaskPage&gt; FindOverdueAsync(
         DateTimeOffset cutoff,
-        TenantScope tenant,
+        HumanTaskPageRequest page,
         CancellationToken ct = default);
 
     /// &lt;summary&gt;
@@ -2071,7 +2036,7 @@ $.context._humanTaskConsensus          ← &quot;unanimous&quot; | &quot;majorit
 <thead><tr><th>Service</th><th>Role</th></tr></thead>
 <tbody>
 <tr><td><code>FlowEngineInitializationService</code></td><td>Startup only: calls <code>IFlowEngineInitializable.EnsureCreatedAsync</code> on every registered provider.</td></tr>
-<tr><td><code>ExecutionSweepService</code></td><td>Every <code>SweepInterval</code> (default 30s, after a random start-up jitter): resumes instances returned by <code>IDistributedLockProvider.FindResumableInstanceIdsAsync</code> for this node's sweep partition (<code>SweepPartitionCount</code>/<code>SweepPartitionIndex</code>), bounded by a resume semaphore; a separate cursor-paged pass resumes parents with queued child signals (<code>FindInstancesWithChildSignalsAsync</code>).</td></tr>
+<tr><td><code>ExecutionSweepService</code></td><td>Every <code>SweepInterval</code> (default 30s, after a random start-up jitter): resumes instances returned by <code>IExecutionStateStore.FindDueInstancesAsync</code> for this node's sweep partition (<code>SweepPartitionCount</code>/<code>SweepPartitionIndex</code>), bounded by a resume semaphore; a separate cursor-paged pass resumes parents with queued child signals (<code>FindInstancesWithChildSignalsAsync</code>).</td></tr>
 <tr><td><code>LeaseRenewalService</code></td><td>Every <code>LeaseRenewalInterval</code> (default 13s): renews the leases of local executions (up to 16 in parallel); a failed renewal cancels that execution. One batched <code>GetStatusesAsync</code> read then stops any local execution whose record is already final, so a cancel from another node stops it within about one interval.</td></tr>
 <tr><td><code>FlowEngineShutdownService</code></td><td>On host stop, waits up to <code>MaxShutdownDrainSeconds</code> for in-flight executions to drain; undrained instances are reclaimed by the sweep after their leases expire.</td></tr>
 </tbody>

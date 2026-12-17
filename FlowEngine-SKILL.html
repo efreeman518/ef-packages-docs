@@ -2135,25 +2135,26 @@ shuts down.</p>
 <p>Configure in DI:</p>
 <div class="sourceCode" id="cb40"><pre
 class="sourceCode csharp"><code class="sourceCode cs"><span id="cb40-1"><a href="#cb40-1" aria-hidden="true" tabindex="-1"></a>builder<span class="op">.</span><span class="fu">Services</span><span class="op">.</span><span class="fu">AddFlowEngine</span><span class="op">(</span>o <span class="op">=&gt;</span> o<span class="op">.</span><span class="fu">ScriptTimeoutSeconds</span> <span class="op">=</span> <span class="dv">10</span><span class="op">);</span></span></code></pre></div>
-<h4 id="sweep-service--bounded-concurrency-and-partitioning">Sweep
-service — bounded concurrency and partitioning</h4>
-<p><code>ExecutionSweepService</code> wakes on a configurable interval
-and processes up to <code>SweepBatchSize</code> (default:
-<code>50</code>) resumable instances per tick. Each resumption is
-launched as a <code>Task.Run</code> call. To prevent spawning more
-concurrent tasks than the engine can handle, a
-<code>SemaphoreSlim</code> is acquired before each spawn and released in
-<code>finally</code> inside the task.</p>
-<p>The semaphore capacity is <code>MaxConcurrentExecutions</code> when
-set in <code>FlowEngineOptions</code>, otherwise
-<code>SweepBatchSize</code>. This means the sweep never queues more live
-tasks than the engine is configured to handle simultaneously.</p>
-<p>For multi-replica deployments, assign each replica a disjoint
-partition via <code>SweepPartitionCount</code> (total replicas) and
-<code>SweepPartitionIndex</code> (this replica's ordinal). The sweep
-uses fixed UTF-8 FNV-1a hashing:
-<code>fnv1a(instanceId) % partitionCount == partitionIndex</code>. No
-coordination or overlapping scans across pods.</p>
+<h4 id="sweep-service-concurrency-and-partitioning">Sweep service
+concurrency and partitioning</h4>
+<p><code>ExecutionSweepService</code> reads one due-key page per tick
+and selects up to <code>SweepBatchSize</code> instances from its
+partition. The default is <code>50</code>, and registration requires a
+positive batch size. A sweep cycle keeps its cutoff until it has
+examined the last key and uses the last examined key to continue after a
+partial page. The queued-child-signal pass uses the same page and
+partition rules.</p>
+<p>Resumptions take a semaphore slot before they launch. Its capacity is
+<code>MaxConcurrentExecutions</code> when set in
+<code>FlowEngineOptions</code> and <code>SweepBatchSize</code>
+otherwise.</p>
+<p>For multi-replica deployments, assign each replica a partition using
+<code>SweepPartitionCount</code> (total replicas) and
+<code>SweepPartitionIndex</code> (this replica's ordinal). Each replica
+applies
+<code>fnv1a(instanceId) % partitionCount == partitionIndex</code> using
+fixed UTF-8 FNV-1a hashing to select its own instances from the
+page.</p>
 <h4 id="intake-queue--execstatusqueued">Intake queue —
 ExecStatus.Queued</h4>
 <p>When an intake queue (<code>UseInMemoryIntakeQueue</code>,
