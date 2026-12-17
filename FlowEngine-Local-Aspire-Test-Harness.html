@@ -139,7 +139,7 @@ flowEngineBuilder
 </ol>
 
 <div class="callout callout-teal">
-  Containers use <code>WithLifetime(ContainerLifetime.Persistent)</code> and named data volumes, so data survives across <code>dotnet run</code> restarts. Database migrations run on every start and are idempotent.
+  Containers use <code>WithLifetime(ContainerLifetime.Persistent)</code> and named data volumes, so data survives across <code>dotnet run</code> restarts. Every start applies the database migrations that the database does not have yet.
 </div>
 
 <hr>
