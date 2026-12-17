@@ -1753,7 +1753,7 @@ Use the built-in migration API:</p>
 // Instance is now pinned to v2.0.0; resume normally
 await engine.ResumeByInstanceIdAsync(instanceId, ct: ct);
 </code></pre>
-<p><code>MigrateInstanceAsync</code> validates the remap, updates <code>WorkflowVersion</code> and <code>CurrentNodeId</code>, appends a migration history record, and saves state - without replaying history. It throws if the instance is in a terminal state or if the remapped node does not exist in the target definition. Pass <code>dryRun: true</code> to run the same validation without saving. To cancel an instance that cannot be safely migrated, use <code>engine.CancelAsync(instanceId, "reason", ct)</code>.</p>
+<p><code>MigrateInstanceAsync</code> validates the remap, updates <code>WorkflowVersion</code>, <code>WorkflowRevisionId</code> and <code>CurrentNodeId</code>, appends a migration history record, and saves state - without replaying history. It throws if the instance is in a terminal state, if the remapped node does not exist in the target definition, or if that definition is invalid, uses a client that is not registered or an expression the host disables, or has a lease that is too short. It does not check whether the target is Draft, Active or Archived. Pass <code>dryRun: true</code> to run the same validation without saving. To cancel an instance that cannot be safely migrated, use <code>engine.CancelAsync(instanceId, "reason", ct)</code>.</p>
 <h3>Testing version compatibility</h3>
 <p>Before deploying a new version:<br />
 1. Register the new definition in a test environment with <code>status: Draft</code><br />

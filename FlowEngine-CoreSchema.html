@@ -83,6 +83,9 @@ public sealed class ExecutionInstance
     /// &lt;summary&gt;The specific version of the workflow definition that was resolved at start time. Mutable to support explicit version migration via &lt;c&gt;IFlowEngine.MigrateInstanceAsync&lt;/c&gt;.&lt;/summary&gt;
     public string WorkflowVersion { get; set; } = string.Empty;
 
+    /// &lt;summary&gt;The immutable definition revision this run executes, and the only one it resumes on.&lt;/summary&gt;
+    public Guid WorkflowRevisionId { get; set; }
+
     /// &lt;summary&gt;Optional external correlation ID for deduplication, tracing, or linking to domain objects.&lt;/summary&gt;
     public string? CorrelationId { get; init; }
 
@@ -2392,6 +2395,9 @@ All are replaceable via <code>FlowEngineBuilder</code>.</p>
 /// &lt;summary&gt;
 /// Stores and retrieves &lt;see cref="WorkflowDefinition"/&gt; objects.
 /// Implement this interface to persist workflow definitions in a database or blob store.
+/// Every definition a registry returns has a non-null &lt;see cref="WorkflowDefinition.RevisionId"/&gt;, which changes
+/// when a save changes the definition and stays the same across status transitions. Runs store it and
+/// cannot start on a definition without one.
 /// The built-in &lt;c&gt;InMemoryWorkflowRegistry&lt;/c&gt; is suitable for testing and
 /// single-process scenarios.
 /// &lt;/summary&gt;
@@ -2427,7 +2433,7 @@ public interface IWorkflowRegistry
     Task&lt;WorkflowDefinition&gt; CreateAsync(WorkflowDefinition definition, CancellationToken ct = default);
 
     Task&lt;WorkflowDefinition?&gt; GetRevisionAsync(
-        string id, string version, Guid? revisionId, CancellationToken ct = default);
+        string id, string version, Guid revisionId, CancellationToken ct = default);
 
     Task&lt;WorkflowRegistryPageResult&gt; ListPageAsync(
         int pageSize, string? cursor = null, DefinitionStatus? status = null, CancellationToken ct = default);
@@ -2499,7 +2505,7 @@ public static class WorkflowDefinitionValidator
         WorkflowDefinition definition, IClientRegistry clients);
     public static void ValidateAndThrow(WorkflowDefinition definition, IClientRegistry clients);
 
-    // Start-time policy: compute nodes when AllowComputeNodes = false; edge 'when' expressions,
+    // Start and migration policy: compute nodes when AllowComputeNodes = false; edge 'when' expressions,
     // correlationKeyExpression and workflowIdExpression when AllowWhenExpressions = false.
     public static IReadOnlyList&lt;string&gt; ValidateSecurityPolicy(
         WorkflowDefinition definition, FlowEngineOptions options);

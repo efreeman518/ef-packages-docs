@@ -154,9 +154,10 @@ listings match <code>EF.FlowEngine/PublicAPI.Shipped.txt</code>.</p>
 <ol>
 <li><strong><code>ValidateStartRequest</code></strong> - length checks where the identifiers enter, so an over-long value fails here rather than at a SQL insert: <code>CorrelationId</code> at most <code>MaxCorrelationIdLength</code> (64), <code>TenantId</code> at most <code>MaxTenantIdLength</code> (128), <code>ParentInstanceId</code> at most <code>MaxInstanceIdLength</code> (64), <code>IdempotencyKey</code> at most <code>MaxTagValueLength</code> (512), and each tag through <code>ValidateTag</code> (key at most 256, value at most 512, neither null). Lengths are UTF-16 code units; a violation throws <code>ArgumentException</code>. <code>TenantId</code> and <code>IdempotencyKey</code> must also be well-formed UTF-16: a lone surrogate would hash like U+FFFD and alias another key.</li>
 <li><strong>Execution ID and start key.</strong> Every execution gets a fresh N-format GUID. An unkeyed execution uses that GUID as its ID. A keyed execution uses the 32-character tenant and idempotency-key fingerprint followed by the GUID. The store claims the fingerprint atomically with the first save. A duplicate reads the current execution. Delete and archive release the claim.</li>
-<li><strong>Admission</strong> (<code>AdmitStartAsync</code>, the next four steps). When one of them throws for a keyed start, the engine checks the start key again and returns the winner if a concurrent start has already claimed it.</li>
+<li><strong>Admission</strong> (<code>AdmitStartAsync</code>, the next five steps). When one of them throws for a keyed start, the engine checks the start key again and returns the winner if a concurrent start has already claimed it.</li>
 <li><strong>Tenant quota</strong> (<code>EnforceTenantQuotaAsync</code>) - when the request has a tenant and <code>TenantPolicies</code> resolves a <code>MaxConcurrentInstances</code> cap, counts the tenant's Running, Suspended and Queued instances and throws <code>WorkflowCapacityExceededException</code> at or over the cap. A child started from inside its running parent's execution in this process (same tenant) is exempt. Best effort: concurrent starts can briefly overshoot.</li>
 <li><strong>Load the definition</strong> - <code>IWorkflowRegistry.GetAsync(request.WorkflowId, request.WorkflowVersion)</code>; missing throws <code>WorkflowNotFoundException</code>. A non-Active definition throws <code>WorkflowNotActiveException</code> unless <code>request.AllowDraft</code> is set. With <code>AllowDraft</code> and no version, the highest non-Archived version of that exact id is loaded instead, since registry latest lookups return Active versions only.</li>
+<li><strong><code>PinDefinitionAsync</code></strong> - checks the definition with <code>EnsureRunnable</code> (below), then pins its revision with <code>IWorkflowRegistry.PinForExecutionAsync</code>. A definition without a revision id throws <code>InvalidDataException</code>.</li>
 <li><strong><code>ValidateWorkflowDependenciesAsync</code></strong> (below).</li>
 <li><strong>Params schema</strong> - when the definition has a <code>ParamsSchema</code>, <code>ParamsSchemaValidator.Validate</code> runs on <code>request.Params</code>; errors throw <code>ArgumentException</code>.</li>
 <li><strong>Create the instance</strong> - the id from the step above, <code>Status = Running</code>, <code>CurrentNodeId = EntryNodeId</code>, <code>TenantId</code>, <code>CorrelationId</code>, <code>Deadline</code>, parent ids, tags merged from <code>DefaultTags</code> and <code>request.Tags</code> (<code>MergeTags</code>, which validates them), and the idempotency tag (<code>ApplyIdempotencyTag</code>).</li>
@@ -164,14 +165,17 @@ listings match <code>EF.FlowEngine/PublicAPI.Shipped.txt</code>.</p>
 <li>Emits <code>flow.instance.started</code> and runs <code>ExecuteLoopAsync(instance, ct, leaseHeld: true, newStart: true)</code>.</li>
 </ol>
 <p><strong><code>StartBackgroundAsync</code></strong> runs the same validation and resolves the definition the same way as <code>StartAsync</code>: <code>GetAsync(id, version)</code>, Active only unless <code>AllowDraft</code>; with <code>AllowDraft</code> and no version (a dashboard test run) it takes the highest non-Archived version of that exact id from <code>ListAsync</code>. With an <code>IIntakeQueue</code> registered it saves the instance <code>Queued</code> (a keyed start that loses the save reads the winner through its start key), emits <code>flow.instance.queued</code>, enqueues it and returns; otherwise it saves claimed, emits <code>flow.instance.started</code>, starts the loop on the thread pool with the host stopping token and returns a snapshot. <code>StartManyAsync</code> calls <code>StartAsync</code> for each request concurrently (<code>Task.WhenAll</code>).</p>
-<h3>ValidateWorkflowDependenciesAsync</h3>
-<p>Source: <code>FlowEngine.cs</code>, <code>ValidateWorkflowDependenciesAsync</code>. Runs before any instance starts:</p>
+<h3>Definition checks</h3>
+<p>Source: <code>FlowEngine.cs</code>, <code>EnsureRunnable</code>. Runs before any instance starts or migrates, and calls no external service:</p>
 <ol>
 <li><code>WorkflowDefinitionValidator.ValidateAndThrow(definition)</code>.</li>
-<li>Logs a warning for each <code>UnsafeRetryWithoutIdempotencyHeader</code> warning from <code>GetWarnings</code>.</li>
 <li>Throws <code>ArgumentException</code> when the definition's <code>DefaultLeaseDuration</code> is not longer than <code>LeaseRenewalInterval</code> (the lease would lapse between renewals).</li>
 <li><code>ValidateSecurityPolicy(definition, options)</code> (for example <code>AllowComputeNodes</code>, <code>AllowWhenExpressions</code>); errors throw <code>ArgumentException</code>.</li>
 <li><code>ValidateClients(definition, clientRegistry)</code>; errors throw <code>WorkflowDefinitionValidationException</code> (<code>Details</code> code <code>CLIENT_NOT_REGISTERED</code>). This is a guard: registries registered through <code>FlowEngineBuilder</code> already reject unregistered clientRefs at save and at startup seeding.</li>
+</ol>
+<p>Source: <code>FlowEngine.cs</code>, <code>ValidateWorkflowDependenciesAsync</code>. Runs for a start only:</p>
+<ol>
+<li>Logs a warning for each <code>UnsafeRetryWithoutIdempotencyHeader</code> warning from <code>GetWarnings</code>.</li>
 <li>Calls <code>ValidateAsync</code> on every distinct referenced client; a failure throws <code>ClientValidationException</code>.</li>
 </ol>
 <p><code>MissingClientException</code> is still thrown by executors when a client is missing at run time.</p>
@@ -370,7 +374,7 @@ listings match <code>EF.FlowEngine/PublicAPI.Shipped.txt</code>.</p>
 <h2>8. LeaseRenewalService</h2>
 <p>
 <strong>Purpose:</strong> keeps the leases of executions running locally alive, so other nodes' sweeps do not reclaim them, and stops a local execution whose record another node finalized.<br />
-<strong>Interval:</strong> <code>FlowEngineOptions.LeaseRenewalInterval</code> (default 13s), which must be shorter than every lease (a workflow <code>DefaultLeaseDuration</code> not longer than it is rejected at start).<br />
+<strong>Interval:</strong> <code>FlowEngineOptions.LeaseRenewalInterval</code> (default 13s), which must be shorter than every lease (a workflow <code>DefaultLeaseDuration</code> not longer than it is rejected at start and migration).<br />
 <strong>Source:</strong> <code>LeaseRenewalService.cs</code>, <code>RenewLeasesAsync</code>.
 </p>
 <ol>
@@ -475,11 +479,12 @@ UseRetentionPolicy(RetentionPolicy? policy = null)
 <p><strong><code>MigrateInstanceAsync</code></strong> (source: <code>FlowEngine.cs</code>):</p>
 <ol>
 <li>Loads the instance (missing throws <code>InstanceNotFoundException</code>); a terminal instance throws <code>InvalidOperationException</code>, as does a missing target version.</li>
+<li>Checks and pins the target with <code>PinDefinitionAsync</code>, as a start does (section 1), so it throws the same exceptions. It does not check the target's status or call <code>ValidateAsync</code> on the clients. A dry run pins without storing the revision of a hand-written file.</li>
 <li>Resolves the current node through <code>nodeIdMap</code>; a node missing from the target version throws <code>InvalidOperationException</code>.</li>
 <li>Builds a history record with node type <code>migration</code>, label <code>Migrated {from} -&gt; {target}</code> (written in the code with an arrow character, plus <code>[dry-run]</code> for a dry run), and metadata <code>migratedFromNodeId</code> = the node it moved from, so an open-circuit wait recorded under the old id is still recognised.</li>
 <li><code>dryRun</code> applies everything to a snapshot and returns it without saving, so the loaded (possibly shared) instance is untouched.</li>
 <li>An open-circuit wait is re-keyed to the circuit the target node would wait on (<code>circuit.{key}.reopen</code>), keeping its timeout.</li>
-<li>Sets the version, remaps visit counts with <code>RemapVisitCounts</code> (a renamed node keeps its count; a merge keeps the larger), sets the current node, appends the record and saves.</li>
+<li>Sets the version and the pinned revision id, remaps visit counts with <code>RemapVisitCounts</code> (a renamed node keeps its count; a merge keeps the larger), sets the current node, appends the record and saves.</li>
 </ol>
 <p><strong><code>MigrateInstancesAsync</code></strong> queries up to <code>maxInstances</code> instances of <code>workflowId@fromVersion</code>, migrates each non-terminal one, and reports <code>Migrated</code> ids and <code>Failed</code> messages in a <code>BulkMigrationResult</code> (with <code>TotalConsidered</code> and <code>DryRun</code>).</p>
 <p><strong><code>DeleteWorkflowVersionAsync</code></strong> throws when the version has any Queued, Running or Suspended instance or is not a Draft, then calls <code>IWorkflowRegistry.DeleteAsync</code>.</p>

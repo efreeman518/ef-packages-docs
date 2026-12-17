@@ -1372,8 +1372,8 @@ lock ownership</td>
 <td>How long a distributed lock lease lasts before it can be reclaimed.
 A workflow's <code>DefaultLeaseDuration</code> overrides it for that
 workflow's executions (provider lease, record stamp and renewals); the
-override must exceed <code>LeaseRenewalInterval</code> or the start is
-rejected</td>
+override must exceed <code>LeaseRenewalInterval</code> or the start or
+migration is rejected</td>
 </tr>
 <tr>
 <td><code>LeaseRenewalInterval</code></td>
@@ -1529,15 +1529,15 @@ untrusted authors:</p>
 <tr>
 <td><code>AllowComputeNodes</code></td>
 <td><code>true</code></td>
-<td><code>StartAsync</code> / <code>StartBackgroundAsync</code> rejects
-any workflow definition that contains a <code>compute</code> node</td>
+<td>A start or a migration rejects any workflow definition that contains
+a <code>compute</code> node</td>
 </tr>
 <tr>
 <td><code>AllowWhenExpressions</code></td>
 <td><code>true</code></td>
-<td><code>StartAsync</code> / <code>StartBackgroundAsync</code> rejects
-any workflow definition that has a <code>when</code> predicate on any
-edge, or a <code>correlationKeyExpression</code> or
+<td>A start or a migration rejects any workflow definition that has a
+<code>when</code> predicate on any edge, or a
+<code>correlationKeyExpression</code> or
 <code>workflowIdExpression</code></td>
 </tr>
 </tbody>

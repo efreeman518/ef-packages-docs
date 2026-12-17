@@ -628,6 +628,7 @@ public sealed class TestExecutionContextBuilder
     public TestExecutionContextBuilder WithVisitCount(string nodeId, int count);
     public TestExecutionContextBuilder WithInstanceId(string instanceId);
     public TestExecutionContextBuilder WithWorkflowId(string workflowId);
+    public TestExecutionContextBuilder WithDefinition(WorkflowDefinition definition); // a definition a registry returned
     public ExecutionInstance GetInstance();                  // the instance the context wraps
     public IExecutionContext Build();                       // empty service provider
     public IExecutionContext Build(IServiceProvider services);
