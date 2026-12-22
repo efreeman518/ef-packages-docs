@@ -1690,9 +1690,9 @@ would record each of them as an unmeasured metric, paying in full for
 candidate calls and producing a report that then says there were not
 enough samples to select anything. Stopping keeps the finished cells,
 sets a stop reason, and lets a re-run replay everything from cache. A
-reply that cannot be used is the other case and is not an outage: it
-fails the one cell that asked, and the file is moved aside so the
-question is asked again next run.</p>
+denied read also stops the sweep. The exchange archives a settled
+invalid reply or refusal in <code>failed/</code> and fails only the cell
+that asked. Busy reads keep polling.</p>
 <h4 id="55-judge-consistency">5.5 Judge consistency</h4>
 <p>The judge is an instrument with noise of its own, and two runs' win
 rates are one measurement only when the instrument was the same. The
@@ -2069,13 +2069,12 @@ reason, sets the sweep's stop reason, and starts nothing further.</td>
 </tr>
 </tbody>
 </table>
-<p><strong>Judge outage versus judge refusal.</strong> These are
-different events and the reports keep them apart. An outage is the judge
-provider failing to answer, and it stops the sweep. A refusal is the
-judge answering with something unusable (an error payload, an empty
-reply, a verdict that is not one of the expected values); that fails the
-one cell that asked, and in the file-exchange path the offending reply
-is moved aside as evidence so it never becomes a cached verdict.</p>
+<p><strong>Judge outages and refusals.</strong> An outage stops the
+sweep. A nonblank <code>error</code> or a settled invalid reply fails
+only the cell that asked. The exchange logs the reason and moves the
+reply to <code>failed/</code> so a later run can ask again. If the move
+fails, the reply stays in <code>done/</code>. API-first replay archives
+a settled invalid reply and treats it as a cache miss.</p>
 <p>One operational cost of the policy deserves naming: a model id that
 is dead at the provider and answers an error to everything takes four
 sends and roughly half a minute per call before its cell is recorded as
@@ -2163,9 +2162,10 @@ is why a drainer released when the last cell is judged leaves the report
 short of a section rather than failing anything.</p>
 <h4 id="82-the-exchange-and-why-the-request-id-is-a-hash">8.2 The
 exchange, and why the request id is a hash</h4>
-<p>Four folders carry the protocol: a pending folder the sweep writes
-to, a done folder the agent writes to, a heartbeat file, and a failed
-folder the sweep moves unusable replies into.</p>
+<p>The protocol uses three folders and a heartbeat file. The sweep
+writes requests to <code>pending/</code>, the judge writes replies to
+<code>done/</code>, and the sweep archives refusals and invalid replies
+in <code>failed/</code>.</p>
 <p>The request id is a hash over the model, the kind, the messages and
 the options that change what a good answer looks like, and explicitly
 <strong>not</strong> over the timestamp. A persona turn hashes the cell
@@ -2177,7 +2177,10 @@ over the same matrix finds every reply already on disk, queues nothing,
 and needs no agent running at all. Request files are never deleted, so
 the pending folder is the audit trail of what the drainer was asked; an
 answer the Anthropic API judge gave never went through it, and its done
-entry carries the request instead.</p>
+entry carries the request instead. Use one drainer per exchange.
+Publishers move a completed reply from a temporary file in
+<code>done/</code> without replacing an existing entry. A usable answer
+already there is the one later runs replay.</p>
 <p>That design makes disagreeing with a verdict a file operation: delete
 the one reply and re-run, and the question is asked again. Delete the
 folder and everything is re-asked.</p>
@@ -2197,14 +2200,14 @@ model other than the settled one stops the run at once, naming both,
 since it will not answer requests addressed to another model.</p>
 <h4 id="83-heartbeat-and-fail-fast">8.3 Heartbeat and fail-fast</h4>
 <p>The agent writes a heartbeat before its first pass and refreshes it
-on <strong>every</strong> pass, empty ones included. Without a heartbeat
-newer than the staleness bound the exchange refuses to queue anything
-and the sweep stops with a reason, rather than sitting out a two-hour
-timeout on the first cell. Liveness is the newest of the heartbeat's
-several timestamps, so a drainer keeping up with an empty queue is not
-mistaken for one that has died. Starting a run without starting the
-drainer therefore fails fast, naming both ways out, rather than
-hanging.</p>
+on <strong>every</strong> pass, empty ones included. A missing, stale,
+or permanently unreadable heartbeat stops the sweep. Once the judge
+model is resolved, a temporarily unreadable heartbeat allows queueing
+during a 10-second grace period. Liveness is the newest of the
+heartbeat's several timestamps, so a drainer keeping up with an empty
+queue is not mistaken for one that has died. Starting a run without
+starting the drainer therefore fails fast, naming both ways out, rather
+than hanging.</p>
 <p>The ordering constraint is the one thing that catches people: the
 exchange client blocks on its replies, so <strong>the sweep has to run
 in the background</strong> while the drainer works. A foreground sweep
