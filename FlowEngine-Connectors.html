@@ -28,6 +28,7 @@
 <ul>
   <li><a href="#client-concurrency">Client Concurrency Limits</a></li>
   <li><a href="#clients-http">HTTP Client (<code>EF.FlowEngine.Clients.Http</code>)</a></li>
+  <li><a href="#raw-fetch">Raw Fetch Destinations</a></li>
   <li><a href="#clients-servicebus">Service Bus Client (<code>EF.FlowEngine.Clients.ServiceBus</code>)</a></li>
   <li><a href="#clients-ai">AI Agent Client (<code>EF.FlowEngine.Clients.AI</code>)</a></li>
   <li><a href="#clients-sql">SQL Query Clients (<code>EF.FlowEngine.Clients.Sql</code>)</a></li>
@@ -151,6 +152,36 @@ builder.Services.AddFlowEngine()
 </div>
 
 <hr>
+
+<h2 id="raw-fetch">Raw Fetch Destinations</h2>
+<p>When a <code>fetch</code> node has no <code>clientRef</code> and the host has no default <code>HttpClient</code>
+with a <code>BaseAddress</code>, the node uses the FlowEngine raw client. This client connects directly to allowed
+addresses. It checks literal IP addresses and DNS results when opening a connection, including connections opened
+after an HTTP redirect.</p>
+<p>Raw fetch stores no cookies and drops workflow-supplied headers when a redirect changes origin.</p>
+<p>Public destinations are allowed by default. Loopback, private and unique-local, link-local, carrier-grade NAT,
+unspecified, multicast, reserved (<code>240.0.0.0/4</code>), site-local (<code>fec0::/10</code>), protocol assignments
+(<code>192.0.0.0/24</code>), benchmarking addresses (<code>198.18.0.0/15</code>), and the Azure host endpoint
+(<code>168.63.129.16</code>) are refused by default. The same IPv4 rules apply to IPv6 mapped, compatible, and
+<code>64:ff9b::/96</code> forms. Raw fetch refuses <code>64:ff9b:1::/48</code>, 6to4, and Teredo addresses
+by default. Hosts may allow these addresses by configuring their CIDR ranges.</p>
+<p>Set <code>FlowEngineOptions.FetchAllowedDestinationRanges</code> in the host to permit additional IPv4 or IPv6
+CIDR network prefixes with no host bits set, such as <code>10.0.0.0/8</code>. The list is empty by default.
+An invalid range stops startup. For a local test server, configure only the loopback addresses it uses:</p>
+<pre><code>services.AddFlowEngine(o =&gt;
+    o.FetchAllowedDestinationRanges = ["127.0.0.1/32", "::1/128"]);</code></pre>
+<p>Set <code>FlowEngineOptions.FetchRefusedDestinationRanges</code> to restrict additional CIDR network prefixes.
+This list follows the same validation rules, is empty by default, and takes precedence over the allow list.
+The engine snapshots both lists at startup. Hosts behind a network-specific NAT64 prefix must include that
+prefix in the refused list.</p>
+<p>A refused destination produces the <code>Error</code> outcome with <code>FETCH_DESTINATION_NOT_ALLOWED</code>.
+The node logs a warning and skips retries. A circuit breaker counts the refusal as a node failure.</p>
+<p>Raw fetch buffers responses up to 1 MiB and connects directly. It bypasses system proxy settings,
+<code>HTTP_PROXY</code> and <code>HTTPS_PROXY</code>, and any default <code>HttpClient</code> with an unset
+<code>BaseAddress</code>. For a proxy or custom handlers, use a <code>clientRef</code> or configure a
+<code>BaseAddress</code> on the default client. Those paths use their configured transport.</p>
+<p>A response that exceeds an HTTP client size limit, including the raw client's 1 MiB buffer limit, produces
+the <code>Error</code> outcome with <code>FETCH_RESPONSE_TOO_LARGE</code> and skips retries.</p>
 
 <h2 id="clients-servicebus">Service Bus Client</h2>
 <p>Package: <code>EF.FlowEngine.Clients.ServiceBus</code></p>

@@ -700,7 +700,7 @@ class="sourceCode json"><code class="sourceCode json"><span id="cb13-1"><a href=
 <span id="cb13-3"><a href="#cb13-3" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;intent&quot;</span><span class="fu">:</span> <span class="st">&quot;Call the legacy reporting webhook with the completed order data&quot;</span><span class="fu">,</span></span>
 <span id="cb13-4"><a href="#cb13-4" aria-hidden="true" tabindex="-1"></a>  <span class="dt">&quot;config&quot;</span><span class="fu">:</span> <span class="fu">{</span></span>
 <span id="cb13-5"><a href="#cb13-5" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;method&quot;</span><span class="fu">:</span> <span class="st">&quot;POST&quot;</span><span class="fu">,</span></span>
-<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;url&quot;</span><span class="fu">:</span>    <span class="st">&quot;https://legacy.internal.company.com/webhook/order-complete&quot;</span><span class="fu">,</span></span>
+<span id="cb13-6"><a href="#cb13-6" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;url&quot;</span><span class="fu">:</span>    <span class="st">&quot;https://reports.example.com/webhook/order-complete&quot;</span><span class="fu">,</span></span>
 <span id="cb13-7"><a href="#cb13-7" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;body&quot;</span><span class="fu">:</span>   <span class="st">&quot;{</span><span class="ch">\&quot;</span><span class="st">orderId</span><span class="ch">\&quot;</span><span class="st">: </span><span class="ch">\&quot;</span><span class="st">{{$.entity.OrderId}}</span><span class="ch">\&quot;</span><span class="st">, </span><span class="ch">\&quot;</span><span class="st">total</span><span class="ch">\&quot;</span><span class="st">: {{$.context.orderTotal}}}&quot;</span><span class="fu">,</span></span>
 <span id="cb13-8"><a href="#cb13-8" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;headers&quot;</span><span class="fu">:</span> <span class="fu">{</span> <span class="dt">&quot;Content-Type&quot;</span><span class="fu">:</span> <span class="st">&quot;application/json&quot;</span> <span class="fu">},</span></span>
 <span id="cb13-9"><a href="#cb13-9" aria-hidden="true" tabindex="-1"></a>    <span class="dt">&quot;credentialRef&quot;</span><span class="fu">:</span> <span class="st">&quot;legacy-webhook-key&quot;</span><span class="fu">,</span></span>
@@ -714,9 +714,18 @@ values only after the host), use a URL relative to the
 default <code>HttpClient</code> with a <code>BaseAddress</code>.
 Otherwise the node fails with <code>FETCH_ERROR</code> rather than
 sending the credential to a templated host.</p>
+<p><strong>Destinations:</strong> without a <code>clientRef</code> or a
+default <code>HttpClient</code> with a <code>BaseAddress</code>, only
+public addresses are reachable. A private or internal host fails with
+<code>FETCH_DESTINATION_NOT_ALLOWED</code> unless the engine host lists
+its range in
+<code>FlowEngineOptions.FetchAllowedDestinationRanges</code>; prefer a
+<code>clientRef</code> for internal services. On this path a response
+over 1 MiB fails with <code>FETCH_RESPONSE_TOO_LARGE</code>. Neither is
+retried.</p>
 <p><strong>Outcomes:</strong> <code>Match</code> (2xx),
 <code>NoMatch</code> (any 4xx), <code>Error</code> (5xx, transport
-failure, timeout)</p>
+failure, timeout, refused destination, oversized response)</p>
 <hr />
 <h4 id="loop--iterate-over-a-collection"><code>loop</code> — iterate
 over a collection</h4>

@@ -1560,6 +1560,13 @@ class="sourceCode csharp"><code class="sourceCode cs"><span id="cb22-1"><a href=
 <span id="cb22-3"><a href="#cb22-3" aria-hidden="true" tabindex="-1"></a>    options<span class="op">.</span><span class="fu">AllowComputeNodes</span>    <span class="op">=</span> <span class="kw">false</span><span class="op">;</span>   <span class="co">// no Roslyn compute nodes</span></span>
 <span id="cb22-4"><a href="#cb22-4" aria-hidden="true" tabindex="-1"></a>    options<span class="op">.</span><span class="fu">AllowWhenExpressions</span> <span class="op">=</span> <span class="kw">false</span><span class="op">;</span>   <span class="co">// no Roslyn edge predicates</span></span>
 <span id="cb22-5"><a href="#cb22-5" aria-hidden="true" tabindex="-1"></a><span class="op">});</span></span></code></pre></div>
+<p>Raw <code>fetch</code> nodes reach only public addresses by default.
+<code>FetchAllowedDestinationRanges</code> adds CIDR ranges, and
+<code>FetchRefusedDestinationRanges</code> always refuses the ranges it
+lists, even when they are also allowed. A refused node fails with
+<code>FETCH_DESTINATION_NOT_ALLOWED</code>. See <a
+href="FlowEngine-Connectors.html#raw-fetch">Raw Fetch
+Destinations</a>.</p>
 <p>When a workflow is rejected, <code>StartAsync</code> throws
 <code>ArgumentException</code> with a message identifying the blocked
 construct. Workflows that were already started before the policy was

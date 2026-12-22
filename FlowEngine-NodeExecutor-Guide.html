@@ -125,8 +125,9 @@ many times it is called.</p>
 <td><code>FetchNodeConfig</code> has no idempotency key: use an <code>integration</code> node with <code>idempotencyKeyHeader</code> for writes, or deduplicate on the server</td>
 </tr>
 <tr>
-<td>Write operations via <code>fetch</code> without <code>clientRef</code> (raw HttpClient)</td>
-<td>Implement deduplication in the executor directly — no client registry to help</td>
+<td>Write operations via <code>fetch</code> without <code>clientRef</code></td>
+<td>A default <code>HttpClient</code> with a <code>BaseAddress</code> uses the configured-client path.
+Otherwise, the node uses the raw client. Deduplicate on the server for either path.</td>
 </tr>
 <tr>
 <td>Message publish</td>
@@ -504,7 +505,7 @@ var response = await client.ExecuteAsync(new ClientRequest
     // Always: clientRef + IClientRegistry lookup
 }
 </code></pre>
-<p><strong><code>fetch</code> node exception:</strong> <code>FetchNodeConfig.ClientRef</code> is optional. When set, the fetch executor routes through the registered <code>IRequestResponseClient</code>. A <code>clientRef</code> that names no registered <code>IRequestResponseClient</code> fails the node; it never falls back. When absent, the executor sends on the <code>HttpClient</code> registered in DI if there is one, else on one shared <code>HttpClient</code> (never one per request), with the timeout applied per request. If that client has a <code>BaseAddress</code>, <code>BaseAddressBoundary.Resolve</code> holds the URL to it (same scheme, host, port and user info, under the base path prefix, no encoded <code>.</code> <code>/</code> <code>\</code> <code>;</code> <code>%</code> and no <code>..;</code> segment); a <code>credentialRef</code> on a client without one requires the scheme and host to be written literally in the URL template. Responses map 2xx to <code>Match</code>, any 4xx to <code>NoMatch</code>, and everything else (5xx, transport failure, refused URL) to <code>Error</code>. This is the only node config where a <code>clientRef</code> is not required; all other async node types (<code>integration</code>, <code>query</code>, <code>agent</code>, <code>message</code>, <code>workflow</code> cross-engine) require one. Use the <code>clientRef</code> form for production; the raw form is for one-off calls to legacy or non-registerable endpoints.</p>
+<p><strong><code>fetch</code> node exception:</strong> <code>FetchNodeConfig.ClientRef</code> is optional. When set, the fetch executor routes through the registered <code>IRequestResponseClient</code>. A <code>clientRef</code> that names no registered <code>IRequestResponseClient</code> fails the node; it never falls back. When absent, the executor uses the default DI-registered <code>HttpClient</code> if it has a <code>BaseAddress</code>. If the client is missing or has no <code>BaseAddress</code>, the executor uses the shared raw fetch transport. Both paths apply the timeout per request. On the configured-client path, <code>BaseAddressBoundary.Resolve</code> holds the URL to it (same scheme, host, port and user info, under the base path prefix, no encoded <code>.</code> <code>/</code> <code>\</code> <code>;</code> <code>%</code> and no <code>..;</code> segment); a <code>credentialRef</code> on the raw fetch path requires the scheme and host to be written literally in the URL template. Responses map 2xx to <code>Match</code>, any 4xx to <code>NoMatch</code>, and everything else (5xx, transport failure, refused URL) to <code>Error</code>. This is the only node config where a <code>clientRef</code> is not required; all other async node types (<code>integration</code>, <code>query</code>, <code>agent</code>, <code>message</code>, <code>workflow</code> cross-engine) require one. Use the <code>clientRef</code> form for production; the raw form is for one-off calls to legacy or non-registerable endpoints.</p>
 <hr />
 <h2>Testing a custom executor</h2>
 <pre><span class="lang-tag">csharp</span><code class="language-csharp">[Fact]
